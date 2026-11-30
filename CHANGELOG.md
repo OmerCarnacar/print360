@@ -21,6 +21,15 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
   silinemezse aynı iş her 2 saniyede bir yeniden "iptal" sayılıyor, iş geçmişine yeni bir
   IPTAL satırı ekleniyordu. Artık bir kez kaydedilir.
 
+- **Aynı belge iki kez basılabiliyordu (istemci):** yazdırılan işin dosyası "tamamlandı"
+  klasörüne taşınırken o an kilitliyse (antivirüs taraması, PDF motoru dosyayı henüz bırakmadı)
+  taşıma hata veriyor, dosya bekleyen işler arasında kalıyor ve 2 saniye sonra **aynı belge
+  yeniden basılıyordu**. Artık taşıma birkaç kez denenir; olmazsa iş "işlendi" olarak
+  hatırlanır ve bir daha basılmaz, dosya kilit kalkınca kaldırılır.
+  - Aynı sorun "Yazıcı seç" penceresinde iptal edilen işte pencerenin yeniden açılmasına,
+    basılamayan işte her turda yeni hata kaydına ve PDF modunda belgenin açılmamasına yol
+    açıyordu; hepsi aynı yoldan düzeltildi.
+
 ---
 
 ## [2026.11.24.0838]

@@ -72,6 +72,7 @@ partial class UzmanTest
             RdpOturumDegisimi();
             TcpTablosuOkuma();
             SunucuTaramasi();
+            IslenmisIsTekrarBasilmaz();
             Gunlukler();
         }
         catch (Exception ex) { Kontrol(false, "BEKLENMEYEN ISTISNA", ex.ToString()); }
@@ -520,6 +521,36 @@ partial class UzmanTest
         Kontrol(degisim == 0 && !Ortak.DogrudanBaglan,
                 "Print360'in kendi 403'u (sifre reddi) baglanti yolunu DEGISTIRMIYOR (vekil sorunu degil)", degisim + " degisim");
         Ortak.VekilBul = eskiBul; Ortak.DogrudanBaglan = false;
+    }
+
+    // REGRESYON: basilan isin dosyasi 'done'a tasinamazsa (antivirus kilidi) is
+    // 2 sn sonra YENIDEN BASILIYORDU. Artik "islendi" olarak hatirlanir.
+    static void IslenmisIsTekrarBasilmaz()
+    {
+        Console.WriteLine("--- 20. Islenen is dosyasi kilitli: is tekrar basilmaz");
+        var C = typeof(ClientAgent);
+        string ad = "20261130_101010_000_test~kilitli-fatura.pdf";
+        string f = Path.Combine(iJobs, ad), d = Path.Combine(iDone, ad);
+        File.WriteAllText(f, "%PDF-1.4 kilitli is %%EOF");
+        using (new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            bool k = (bool)Cagir(C, "IsiKaldir", f, d);
+            Kontrol(!k && File.Exists(f), "kilitliyken kaldirilamadigi dogru raporlandi (istisna yok)");
+            Kontrol(Cagir(C, "IslenmisHedefi", f) as string == d, "dosya 'islendi' olarak hatirlaniyor");
+        }
+        string once = File.Exists(iLog) ? File.ReadAllText(iLog) : "";
+        Cagir(C, "PrintJob", f);   // ana dongunun sonraki turu
+        string sonra = File.Exists(iLog) ? File.ReadAllText(iLog) : "";
+        string yeni = sonra.Length >= once.Length ? sonra.Substring(once.Length) : sonra;
+        Kontrol(yeni.IndexOf("Yazdiriliyor: " + ad, StringComparison.Ordinal) < 0, "is YENIDEN BASILMADI", yeni);
+        Kontrol(!File.Exists(f) && File.Exists(d), "kilit kalkinca dosya done klasorune tasindi");
+        Kontrol(Cagir(C, "IslenmisHedefi", f) == null, "hatirlatma temizlendi");
+
+        File.WriteAllText(f, "%PDF-1.4 ilk %%EOF");
+        using (new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read)) Cagir(C, "IsiKaldir", f, d);
+        File.WriteAllText(f, "%PDF-1.4 ayni adla yeni ve daha uzun bir is %%EOF");
+        Kontrol(Cagir(C, "IslenmisHedefi", f) == null, "ayni adla yeni icerik yeni is sayilir (atlanmaz)");
+        try { File.Delete(f); } catch { }
     }
 
     static void Gunlukler()

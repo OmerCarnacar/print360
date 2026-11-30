@@ -864,6 +864,14 @@ static partial class ClientAgent
                 kilit.SetLength(0); kilit.Write(b, 0, b.Length); kilit.Flush();
             }
             if (!File.Exists(file)) return;    // kilidi beklerken baska ajan bitirdi
+            string bekleyenHedef = IslenmisHedefi(file);
+            if (bekleyenHedef != null)
+            {
+                // Bu is ZATEN islendi (basildi/iptal/hata) ama dosyasi kaldirilamamisti:
+                // yeniden basma, yalnizca kaldirmayi dene.
+                if (IsiKaldir(file, bekleyenHedef)) Log("Islenmis is dosyasi sonunda kaldirildi: " + Path.GetFileName(file));
+                return;
+            }
             PrintJobIc(file);
         }
         finally
@@ -907,9 +915,7 @@ static partial class ClientAgent
             string secilen = YaziciSec();
             if (secilen == null)
             {
-                string dc = Path.Combine(doneDir, fname);
-                if (File.Exists(dc)) File.Delete(dc);
-                File.Move(file, dc);
+                IsiKaldir(file, Path.Combine(doneDir, fname));
                 RecordPrinted(fname, Environment.MachineName + " \\ (secilmedi)", "IPTAL");
                 Log("Kullanici yazdirmayi iptal etti: " + fname);
                 return;
@@ -1007,9 +1013,7 @@ static partial class ClientAgent
             return;
         }
 
-        string dst = Path.Combine(doneDir, fname);
-        if (File.Exists(dst)) File.Delete(dst);
-        File.Move(file, dst);
+        IsiKaldir(file, Path.Combine(doneDir, fname));
         Adim(6, "BASILDI", fname,
              "cikti yaziciya verildi; dosya 'done' klasorune tasindi");
         RecordPrinted(fname, YerelEtiket(hedef));
@@ -1326,16 +1330,67 @@ static partial class ClientAgent
             string.IsNullOrEmpty(aciklama) ? "" : "   -> " + aciklama));
     }
 
-    static void Basarisiz(string file, string fname, string yazici, string neden)
+    // ISLENMIS IS DOSYASINI KALDIRMA. Eskiden duz File.Move'du: dosya o an kilitliyse
+    // (antivirus taramasi, PDF motoru henuz birakmadi) istisna atiyor, dosya jobs'ta
+    // kaliyordu ve 2 sn sonra AYNI IS YENIDEN BASILIYORDU (cift cikti). "Yazici sec"
+    // isinde pencere yeniden aciliyor, basarisiz iste her turda yeni HATA kaydi dusuyordu.
+    // Birkac kez denenir; olmazsa dosya "islendi" olarak hatirlanir, bir daha islenmez.
+    static readonly Dictionary<string, string[]> islenmis = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+
+    static string IsDosyaImzasi(string f)
     {
+        try { var fi = new FileInfo(f); return fi.Exists ? fi.Length + "|" + fi.LastWriteTimeUtc.Ticks : null; }
+        catch { return null; }
+    }
+
+    // Dosya islenmis ama kaldirilamamissa gidecegi yer; degilse null
+    static string IslenmisHedefi(string file)
+    {
+        string[] k;
+        lock (islenmis) if (!islenmis.TryGetValue(file, out k)) return null;
+        if (k[0] == IsDosyaImzasi(file)) return k[1];
+        lock (islenmis) islenmis.Remove(file);   // ayni adla YENI icerik: yeni is sayilir
+        return null;
+    }
+
+    static bool IsiKaldir(string file, string dst)
+    {
+        string sonHata = null;
+        for (int i = 0; i < 5; i++)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                if (File.Exists(dst)) File.Delete(dst);
+                File.Move(file, dst);
+                lock (islenmis) islenmis.Remove(file);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (!File.Exists(file)) { lock (islenmis) islenmis.Remove(file); return true; }
+                sonHata = ex.Message;
+                Thread.Sleep(300);
+            }
+        }
         try
         {
-            Directory.CreateDirectory(failedDir);
-            string dst = Path.Combine(failedDir, fname);
-            if (File.Exists(dst)) File.Delete(dst);
-            File.Move(file, dst);
+            File.Delete(file);
+            lock (islenmis) islenmis.Remove(file);
+            Log("Islenen is dosyasi " + Path.GetDirectoryName(dst) + " klasorune tasinamadi (" + sonHata + "), silindi: " + Path.GetFileName(file));
+            return true;
         }
-        catch (Exception ex) { Log("failed tasima hatasi: " + Ortak.HataDetayi(ex)); }
+        catch { }
+        string imza = IsDosyaImzasi(file);
+        if (imza != null) lock (islenmis) islenmis[file] = new[] { imza, dst };
+        Log("UYARI: islenen is dosyasi kaldirilamadi (" + sonHata + "). Is TEKRAR ISLENMEYECEK; dosya serbest kalinca kaldirilacak: "
+            + Path.GetFileName(file));
+        return false;
+    }
+
+    static void Basarisiz(string file, string fname, string yazici, string neden)
+    {
+        IsiKaldir(file, Path.Combine(failedDir, fname));
         RecordPrinted(fname, yazici, "HATA: " + neden);
         Log("BASILAMADI (" + neden + "): " + fname + "  [dosya: " + failedDir + "]");
         Bildir("YAZDIRILAMADI", GorunenBelgeAdi(fname) + "\r\nYazici: " + yazici
@@ -1352,9 +1407,7 @@ static partial class ClientAgent
             Directory.CreateDirectory(dir);
             string dst = Path.Combine(dir, IsAdi.TurDegistir(fname, "__PDF", ""));
             File.Copy(file, dst, true);
-            string dc = Path.Combine(doneDir, fname);
-            if (File.Exists(dc)) File.Delete(dc);
-            File.Move(file, dc);
+            IsiKaldir(file, Path.Combine(doneDir, fname));
             try { Process.Start(dst); } catch (Exception ex) { Log("PDF acilamadi (dosya masaustunde): " + Ortak.HataDetayi(ex)); }
             RecordPrinted(fname, "PDF olarak acildi");
             Log("PDF modunda teslim edildi: " + dst);
