@@ -10,7 +10,7 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
 
 ---
 
-## [Yayınlanmamış]
+## [2026.12.03.0932]
 
 ### Düzeltildi
 - **Engellenen iş silinemezse sürekli yeniden işleniyordu:** kullanıcı ya da makine
