@@ -73,6 +73,7 @@ partial class UzmanTest
             TcpTablosuOkuma();
             SunucuTaramasi();
             IslenmisIsTekrarBasilmaz();
+            BildirimDogruSunucuya();
             Gunlukler();
         }
         catch (Exception ex) { Kontrol(false, "BEKLENMEYEN ISTISNA", ex.ToString()); }
@@ -442,7 +443,7 @@ partial class UzmanTest
         Kontrol(File.Exists(bekleyen) && File.ReadAllText(bekleyen).Contains(ad) && !Basilanlar().ContainsKey(ad),
                 "sunucu kapali: bildirim kalici dosyada bekliyor (eskiden kayboluyordu)", null);
         IniYaz("testkey", "localhost:" + vekil.Port);
-        Cagir(typeof(ClientAgent), "BekleyenBildirimleriGonder", Url, "testkey");
+        Cagir(typeof(ClientAgent), "BekleyenBildirimleriGonder", Url, "testkey", true);
         Kontrol(Basilanlar().ContainsKey(ad) && !File.Exists(bekleyen), "sunucu gelince gonderildi, bekleme dosyasi temizlendi", null);
         Kontrol(IstemciGunlugu().Contains("BEKLEYEN BILDIRIMLER GONDERILDI"), "gunlukte gonderim kaydi", null);
     }
@@ -551,6 +552,40 @@ partial class UzmanTest
         File.WriteAllText(f, "%PDF-1.4 ayni adla yeni ve daha uzun bir is %%EOF");
         Kontrol(Cagir(C, "IslenmisHedefi", f) == null, "ayni adla yeni icerik yeni is sayilir (atlanmaz)");
         try { File.Delete(f); } catch { }
+    }
+
+    // REGRESYON: istemci birden fazla sunucudan is aliyorsa "basildi" bildirimi HEP
+    // ilk sunucuya gidiyordu; ikinci sunucunun isi orada "Teslim edildi" kaliyordu.
+    static void BildirimDogruSunucuya()
+    {
+        Console.WriteLine("--- 21. 'Basildi' bildirimi isin GELDIGI sunucuya gider");
+        var C = typeof(ClientAgent);
+        string bekleyen = Path.Combine(kok, "istemci\\stats\\gonderilemeyen-bildirimler.csv");
+        try { File.Delete(bekleyen); } catch { }
+        IniYaz("testkey", "localhost:" + vekil.Port);   // ayardaki ILK sunucu: calisan test sunucusu
+        int bos; var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); bos = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop();
+        string ikinci = "http://localhost:" + bos;       // isi veren IKINCI sunucu (su an kapali)
+        string ad = "20261203_101500_001_KUL2~Ikinci Sunucunun Isi.pdf";
+        Cagir(C, "IsKaynagiHatirla", ad, ikinci);
+        Cagir(C, "RecordPrinted", ad, makine + " \\ HP", "OK");
+        Kontrol(!Basilanlar().ContainsKey(ad), "bildirim ilk sunucuya GITMEDI (eskiden yanlis sunucuya gidiyordu)");
+        string icerik = File.Exists(bekleyen) ? File.ReadAllText(bekleyen) : "";
+        Kontrol(icerik.StartsWith(ikinci + "\t") && icerik.Contains(ad), "kendi sunucusu icin hedefiyle bekletiliyor", icerik);
+        Cagir(C, "BekleyenBildirimleriGonder", Url, "testkey", true);
+        Kontrol(!Basilanlar().ContainsKey(ad) && File.Exists(bekleyen) && File.ReadAllText(bekleyen).Contains(ad),
+                "baska sunucuya ulasilinca bu bildirim dosyada kaliyor");
+
+        string ad2 = "20261203_101600_001_KUL2~Ilk Sunucunun Isi.pdf";
+        File.AppendAllText(bekleyen, Url + "\t\"" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\",\"" + makine + "\",\"" + ad2 + "\",\"HP\",\"OK\"\r\n");
+        Cagir(C, "BekleyenBildirimleriGonder", Url, "testkey", false);
+        Kontrol(Basilanlar().ContainsKey(ad2), "hedefi bu sunucu olan bildirim gonderildi");
+        string kalan = File.Exists(bekleyen) ? File.ReadAllText(bekleyen) : "";
+        Kontrol(kalan.Contains(ad) && !kalan.Contains(ad2), "gonderilen cikarildi, diger sunucununki kaldi", kalan);
+
+        string ad3 = "20261203_101700_001_KUL2~Kaynagi Bilinmeyen.pdf";
+        Cagir(C, "RecordPrinted", ad3, makine + " \\ HP", "OK");
+        Kontrol(Basilanlar().ContainsKey(ad3), "kaynagi bilinmeyen is eskisi gibi ayardaki sunucuya gider");
+        try { File.Delete(bekleyen); } catch { }
     }
 
     static void Gunlukler()

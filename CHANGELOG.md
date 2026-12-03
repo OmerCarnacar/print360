@@ -30,6 +30,14 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
     basılamayan işte her turda yeni hata kaydına ve PDF modunda belgenin açılmamasına yol
     açıyordu; hepsi aynı yoldan düzeltildi.
 
+- **"Basıldı" bildirimi yanlış sunucuya gidiyordu (birden fazla sunucu):** istemci birden
+  fazla sunucudan iş alabilir (ayarda `Server=SRV01,SRV02` ya da aynı anda birkaç RDP
+  oturumu). Bildirim her zaman ilk sunucuya gönderiliyordu; ikinci sunucunun işi kendi
+  panelinde sonsuza kadar "Teslim edildi" kalıyor, ilk sunucu ise tanımadığı bir işi
+  sayıyordu. Artık her işin geldiği sunucu hatırlanır ve bildirim oraya gider.
+  - Sunucuya o an ulaşılamazsa bildirim hedefiyle birlikte bekletilir ve yalnızca o sunucuya
+    gönderilir. O sunucuya 3 gün ulaşılamazsa kaybolmasın diye ilk ulaşılan sunucuya gider.
+
 ---
 
 ## [2026.11.24.0838]

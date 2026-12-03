@@ -1500,7 +1500,30 @@ static partial class ClientAgent
         // Istatistik satiri da birden fazla thread'den yazilabilir.
         string csvHata = Ortak.DosyayaEkle(printedCsv, line + "\r\n");
         if (csvHata != null) Log("Istatistik yazilamadi: " + csvHata);
-        PushToServer(line);
+        PushToServer(line, IsKaynagi(fileName));
+    }
+
+    // ISIN GELDIGI SUNUCU. Istemci birden fazla sunucudan is alabilir (Server=SRV01,SRV02
+    // ya da ayni anda birkac RDP oturumu). "Basildi" bildirimi eskiden HEP ilk sunucuya
+    // gidiyordu: SRV02'nin isi SRV02 panelinde sonsuza kadar "Teslim edildi" kaliyor,
+    // SRV01'e ise tanimadigi bir is sayilarak isleniyordu. Kaynak bilinmiyorsa (ajan
+    // indirme ile baski arasinda yeniden basladi, RDP kanali, tsclient) eski davranis.
+    static readonly Dictionary<string, string> isKaynaklari = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    static void IsKaynagiHatirla(string fname, string baseUrl)
+    {
+        lock (isKaynaklari)
+        {
+            if (isKaynaklari.Count > 500) isKaynaklari.Clear();   // sinirsiz buyumesin
+            isKaynaklari[fname] = baseUrl;
+        }
+    }
+
+    static string IsKaynagi(string fname)
+    {
+        string u;
+        lock (isKaynaklari) if (isKaynaklari.TryGetValue(fname ?? "", out u)) { isKaynaklari.Remove(fname); return u; }
+        return null;
     }
 
     // Otomatik guncelleme: sunucudaki surumu periyodik kontrol et; yeni surum varsa
@@ -2371,6 +2394,7 @@ static partial class ClientAgent
                 string fname = (fnameB64 != null) ? Ortak.B64Coz(fnameB64) : null;
                 if (fname == null) fname = Ortak.YuzdeCoz(resp.Headers["X-File-Name"] ?? (id + ".pdf"));
                 fname = Ortak.IsDosyaAdiGuvenli(fname);   // yol, ayrilmis ad ve tur denetimi
+                IsKaynagiHatirla(fname, baseUrl);         // "basildi" bildirimi bu sunucuya gidecek
                 string hedef = Path.Combine(jobsDir, fname);
                 bool zatenVar = File.Exists(hedef) || File.Exists(Path.Combine(doneDir, fname));
                 if (!zatenVar)
@@ -2616,7 +2640,8 @@ static partial class ClientAgent
 
                 if (basarili.Count > 0)
                 {
-                    try { BekleyenBildirimleriGonder(basarili[0], key); } catch { }
+                    for (int bi = 0; bi < basarili.Count; bi++)
+                        try { BekleyenBildirimleriGonder(basarili[bi], key, bi == 0); } catch { }
                     if (!lastOk || first)
                         Log("BAGLANTI: " + basarili.Count + "/" + sunucular.Count + " sunucuya baglandi ("
                             + string.Join(", ", basarili.ToArray()) + ")");
@@ -2755,12 +2780,12 @@ static partial class ClientAgent
         }
     }
 
-    static void PushToServer(string csvLine)
+    static void PushToServer(string csvLine, string kaynak = null)
     {
         var cfg = ReadIni();
         // VC modu: sayac/onay HTTPS yerine RDP kanalindan (ayar gerekmez)
         if (VcAcik(cfg)) { VcYaz("SAYAC", csvLine); return; }
-        string baseUrl = BaseUrl(cfg);
+        string baseUrl = kaynak ?? BaseUrl(cfg);
         if (baseUrl == null) return;
         string key = IstemciAnahtari(cfg);
         string url = baseUrl + "/api/printed?machine=" + Uri.EscapeDataString(Environment.MachineName)
@@ -2781,7 +2806,7 @@ static partial class ClientAgent
             // BILDIRIM KAYBOLUYOR, is panelde sonsuza kadar "Teslim edildi"
             // kaliyordu. Artik kalici bir bekleme dosyasina yazilir ve sunucuya
             // ulasilinca gonderilir.
-            BildirimBeklet(csvLine);
+            BildirimBeklet(csvLine, kaynak);
             Log("BILDIRIM BEKLETILIYOR: 'basildi' bildirimi sunucuya iletilemedi; sunucuya ulasilinca gonderilecek | "
                 + HataAcikla(ex));
         }
@@ -2794,11 +2819,13 @@ static partial class ClientAgent
     static readonly object bildirimKilit = new object();
     static string BekleyenBildirimDosyasi { get { return Path.Combine(baseDir, "stats", "gonderilemeyen-bildirimler.csv"); } }
 
-    static void BildirimBeklet(string csvLine)
+    // Satir bicimi: hedef sunucu biliniyorsa "<adres>\t<csv>", bilinmiyorsa yalniz "<csv>"
+    // (eski surumlerin yazdigi satirlar da boyledir: ilk ulasilan sunucuya gider).
+    static void BildirimBeklet(string csvLine, string kaynak = null)
     {
         lock (bildirimKilit)
         {
-            try { File.AppendAllText(BekleyenBildirimDosyasi, csvLine.TrimEnd('\r', '\n') + "\r\n"); }
+            try { File.AppendAllText(BekleyenBildirimDosyasi, (kaynak != null ? kaynak + "\t" : "") + csvLine.TrimEnd('\r', '\n') + "\r\n"); }
             catch (Exception ex) { Log("UYARI: bildirim bekletilemedi, KAYBOLACAK: " + Ortak.HataDetayi(ex) + " | " + csvLine); }
         }
     }
@@ -2815,7 +2842,17 @@ static partial class ClientAgent
     // Sunucuya ulasildiginda cagrilir. Sunucu tek istekte 10.000 karakterden
     // uzun govdeyi reddettigi icin parcalar halinde gonderilir; gonderilen
     // satirlar dosyadan cikarilir, gonderilemeyenler kalir.
-    static void BekleyenBildirimleriGonder(string baseUrl, string key)
+    static string BildirimHedefi(string satir, out string csv)
+    {
+        int t = satir.IndexOf('\t');
+        if (t > 0 && satir.StartsWith("http", StringComparison.OrdinalIgnoreCase)) { csv = satir.Substring(t + 1); return satir.Substring(0, t); }
+        csv = satir; return null;
+    }
+
+    // baseUrl'e ait bekleyen bildirimleri gonderir. varsayilan=true ise hedefi
+    // belirtilmemis (eski) satirlar da bu sunucuya gider. Diger sunucularin satirlari
+    // dosyada kalir; o sunucuya ulasilinca gonderilir.
+    static void BekleyenBildirimleriGonder(string baseUrl, string key, bool varsayilan = true)
     {
         lock (bildirimKilit)
         {
@@ -2828,6 +2865,22 @@ static partial class ClientAgent
             }
             catch (Exception ex) { Log("Bekleyen bildirimler okunamadi: " + Ortak.HataDetayi(ex)); return; }
             if (satirlar.Count == 0) { try { File.Delete(dosya); } catch { } return; }
+            var digerleri = new List<string>();
+            var bizim = new List<string>(); var bizimSatir = new List<string>();
+            foreach (var s in satirlar)
+            {
+                string csv, h = BildirimHedefi(s, out csv);
+                // Hedef sunucuya 3 gundur ulasilamiyorsa (ayardan cikarilmis olabilir)
+                // bildirim kaybolmasin: ilk ulasilan sunucuya gider (eski davranis).
+                DateTime z;
+                if (h != null && varsayilan && csv.Length > 21 && DateTime.TryParseExact(csv.Substring(1, 19), "yyyy-MM-dd HH:mm:ss",
+                        System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out z)
+                    && z < DateTime.Now.AddDays(-3)) h = null;
+                if (h == null ? varsayilan : string.Equals(h.TrimEnd('/'), baseUrl.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)) { bizim.Add(csv); bizimSatir.Add(s); }
+                else digerleri.Add(s);
+            }
+            if (bizim.Count == 0) return;
+            satirlar = bizim;
 
             string url = baseUrl + "/api/printed?machine=" + Uri.EscapeDataString(Environment.MachineName)
                        + "&key=" + Uri.EscapeDataString(key);
@@ -2851,8 +2904,10 @@ static partial class ClientAgent
             }
             try
             {
-                if (gonderilen >= satirlar.Count) File.Delete(dosya);
-                else File.WriteAllLines(dosya, satirlar.Skip(gonderilen).ToArray());
+                // Gonderilemeyenler ve baska sunucularin satirlari geri yazilir (hedefleriyle)
+                var kalan = digerleri.Concat(bizimSatir.Skip(gonderilen)).ToList();
+                if (kalan.Count == 0) File.Delete(dosya);
+                else File.WriteAllLines(dosya, kalan.ToArray());
             }
             catch { }
             if (gonderilen > 0)
