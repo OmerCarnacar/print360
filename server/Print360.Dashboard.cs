@@ -291,7 +291,15 @@ static class Dashboard
             string body;
             using (var sr = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
                 body = sr.ReadToEnd();
-            if (body.Length > 0 && body.Length < 10000)
+            // Eskiden 10.000 karakterden uzun govde SESSIZCE atilip "OK" donuluyordu: istemci
+            // bildirimleri gonderildi sanip bekleme dosyasindan siliyordu (kayboluyordu).
+            // Govde zaten 256 KB ile sinirli; asarsa 413 doner ve istemci bekletmeye devam eder.
+            if (body.Length > 256 * 1024)
+            {
+                try { ctx.Response.StatusCode = 413; ctx.Response.Close(); } catch { }
+                return;
+            }
+            if (body.Length > 0)
             {
                 Directory.CreateDirectory(clientsDir);
                 DosyayaEkle(Path.Combine(clientsDir, machine + ".csv"),
@@ -304,11 +312,16 @@ static class Dashboard
                     DateTime pt;
                     if (!DateTime.TryParseExact(f[0], "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out pt))
                         pt = DateTime.Now;
+                    // Ayni bildirim yeniden gelebilir (yanit yolda kayboldu, istemci bekletip yeniden
+                    // gonderdi). Kayit zaten tekildi ama uyari her seferinde yeniden dusuyordu.
+                    var varMi = Db.Scalar("SELECT COUNT(*) FROM Printed WHERE Dosya=@f AND Makine=@m AND Durum=@d",
+                        "@f", f[2], "@m", f[1], "@d", f[4]);
+                    bool yeni = varMi == null || Convert.ToInt32(varMi) == 0;
                     Db.Exec("IF NOT EXISTS(SELECT 1 FROM Printed WHERE Dosya=@f AND Makine=@m AND Durum=@d) " +
                             "INSERT INTO Printed(Tarih,Makine,Dosya,Yazici,Durum) VALUES(@t,@m,@f,@y,@d)",
                         "@t", pt, "@m", f[1], "@f", f[2], "@y", f[3], "@d", f[4]);
-                    // Istemci basamadiysa panele uyari dus
-                    if (f[4].StartsWith("HATA", StringComparison.OrdinalIgnoreCase))
+                    // Istemci basamadiysa panele uyari dus (ayni is icin bir kez)
+                    if (yeni && f[4].StartsWith("HATA", StringComparison.OrdinalIgnoreCase))
                         Db.Alert("Yazdirma", "Is BASILAMADI: " + f[1] + " / " + f[2] + " (" + f[3] + ") - " + f[4]);
                 }
             }

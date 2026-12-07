@@ -74,6 +74,7 @@ partial class UzmanTest
             SunucuTaramasi();
             IslenmisIsTekrarBasilmaz();
             BildirimDogruSunucuya();
+            BildirimKabulu();
             Gunlukler();
         }
         catch (Exception ex) { Kontrol(false, "BEKLENMEYEN ISTISNA", ex.ToString()); }
@@ -586,6 +587,33 @@ partial class UzmanTest
         Cagir(C, "RecordPrinted", ad3, makine + " \\ HP", "OK");
         Kontrol(Basilanlar().ContainsKey(ad3), "kaynagi bilinmeyen is eskisi gibi ayardaki sunucuya gider");
         try { File.Delete(bekleyen); } catch { }
+    }
+
+    // REGRESYON: sunucu 10.000 karakteri asan bildirim govdesini sessizce atip "OK"
+    // diyordu (istemci bildirimi silip kaybediyordu); ayni HATA bildirimi yeniden
+    // gelince panele her seferinde yeni uyari dusuyordu.
+    static void BildirimKabulu()
+    {
+        Console.WriteLine("--- 22. Sunucu 'basildi' bildirimlerini kaybetmez, uyariyi tekrarlamaz");
+        string url = "http://localhost:" + sunucuPort + "/api/printed?machine=" + Uri.EscapeDataString(makine) + "&key=testkey";
+        var sb = new StringBuilder();
+        string son = null;
+        for (int i = 0; sb.Length < 12000; i++)
+        {
+            son = "20261207_0900_" + i.ToString("000") + "_KUL3~Uzun Liste Belgesi " + i + ".pdf";
+            sb.Append("\"" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\",\"" + makine + "\",\"" + son + "\",\"HP\",\"OK\"\r\n");
+        }
+        string yanit;
+        try { using (var wc = new WebClient()) { wc.Encoding = Encoding.UTF8; yanit = wc.UploadString(url, "POST", sb.ToString()); } }
+        catch (WebException ex) { var r = ex.Response as HttpWebResponse; yanit = r != null ? "HTTP " + (int)r.StatusCode : ex.Status.ToString(); }
+        Kontrol(yanit == "OK" && Basilanlar().ContainsKey(son), "12.000 karakterlik bildirim govdesi islendi (eskiden atilip 'OK' deniyordu)", yanit);
+
+        string ad = "20261207_091500_001_KUL3~Basilamayan Belge.pdf";
+        string satir = "\"" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\",\"" + makine + "\",\"" + ad + "\",\"HP\",\"HATA: kagit bitti\"\r\n";
+        for (int i = 0; i < 3; i++)
+            using (var wc = new WebClient()) { wc.Encoding = Encoding.UTF8; wc.UploadString(url, "POST", satir); }
+        int uyari = Db.UyarilariOku(500).Count(u => string.Join("|", u).Contains(ad));
+        Kontrol(uyari == 1, "ayni HATA bildirimi 3 kez geldi: panelde BIR uyari", uyari + " uyari");
     }
 
     static void Gunlukler()
