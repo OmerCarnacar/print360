@@ -15,8 +15,9 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
 ### Düzeltildi
 - **Büyük bildirim paketleri kayboluyordu (sunucu):** istemci, sunucuya ulaşamadığı sürede
   biriken "basıldı" bildirimlerini toplu gönderir. Sunucu 10.000 karakteri aşan paketi
-  kaydetmeden "tamam" diyordu; istemci de bildirimleri gönderildi sanıp siliyordu. Bu işler
-  panelde "basıldı" olarak hiç görünmüyordu. Artık 256 KB'a kadar paket işlenir; daha büyüğü
+  kaydetmeden "tamam" diyordu; istemci de bildirimleri gönderildi sanıp siliyordu. Güncel
+  istemci paketleri bu sınırın altında böldüğü için pratikte nadirdi, ama olduğunda bildirim
+  iz bırakmadan kayboluyordu. Artık 256 KB'a kadar paket işlenir; daha büyüğü
   reddedilir ve istemci bekletmeye devam eder.
 - **Aynı "basılamadı" uyarısı tekrar tekrar düşüyordu:** bildirim yeniden gönderildiğinde
   (yanıt yolda kaybolmuşsa) kayıt tekil kalıyordu ama panele her seferinde yeni uyarı
