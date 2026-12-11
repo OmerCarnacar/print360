@@ -381,9 +381,9 @@ static class ServerAgent
         return s;
     }
 
-    // BASKA KULLANICININ ISI. Print360 yazicilari herkese gorunur; FS kullanicisi yanlislikla
-    // "Print360 - GULAYBOR"a yazdirirsa cikti GULAYBOR'un spool dosyasina dusuyor ve bu ajan onu
-    // GULAYBOR'un BILGISAYARINA gonderiyordu: belge yanlis kisiye gidiyordu. Artik gonderilmez;
+    // BASKA KULLANICININ ISI. Print360 yazicilari herkese gorunur; MEHMET kullanicisi yanlislikla
+    // "Print360 - AYSE"a yazdirirsa cikti AYSE'un spool dosyasina dusuyor ve bu ajan onu
+    // AYSE'un BILGISAYARINA gonderiyordu: belge yanlis kisiye gidiyordu. Artik gonderilmez;
     // dosya spool\_baska-kullanici altina alinir (7 gun sonra silinir) ve uyari dusulur.
     static void YabanciIsiAyir(string spoolFile, string sahip, string doc)
     {
@@ -561,7 +561,7 @@ static class ServerAgent
             }
             catch { }
             // Yalnizca KENDI Print360 yazicisi kabul edilir. Eskiden herhangi bir "Print360..."
-            // yeterliydi: varsayilan baska kullanicinin yazicisiysa (Print360 - FS) duzeltilmiyor,
+            // yeterliydi: varsayilan baska kullanicinin yazicisiysa (Print360 - MEHMET) duzeltilmiyor,
             // belgeler o kullanicinin bilgisayarina gidiyordu.
             if (KendiYazicisiMi(mevcut, user)) return;
 
