@@ -10,7 +10,7 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
 
 ---
 
-## [Yayınlanmamış]
+## [2026.12.11.0844]
 
 ### Düzeltildi
 - **Büyük bildirim paketleri kayboluyordu (sunucu):** istemci, sunucuya ulaşamadığı sürede
