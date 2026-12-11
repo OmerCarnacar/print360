@@ -111,6 +111,26 @@ class SunucuAjaniTest
                 Cagir("SpoolKontrol", "SEC", a);
             }
             Kontrol(Satir("IPTAL") == 1, "iptal kaydi BIR kez yazildi (eskiden her 2 sn'de bir)", Satir("IPTAL") + " kayit");
+            Console.WriteLine("--- 7. Baska kullanicinin Print360 yazicisi");
+            Func<string, string, bool> Kendi = (y, k) => (bool)Cagir("KendiYazicisiMi", y, k);
+            Kontrol(Kendi("Print360 - GULAYBOR", "gulaybor"), "kendi yazicisi taninir (buyuk/kucuk harf)", null);
+            Kontrol(Kendi("Print360 Yazici Sec - ali", "ali") && Kendi("Print360 PDF - ali", "ali"), "eski SEC/PDF yazicilari da kendi sayilir", null);
+            Kontrol(!Kendi("Print360 - FS", "GULAYBOR"), "baska kullanicinin yazicisi kendi SAYILMAZ (eskiden varsayilan olarak birakiliyordu)", null);
+            Kontrol(!Kendi("Print360 - ALI", "LI") && !Kendi("HP LaserJet", "ali") && !Kendi("", "ali"), "benzer ad / baska yazici / bos", null);
+            Func<string, string, string> Yab = (sh, k) => (string)Cagir("YabanciSahip", sh, k);
+            Kontrol(Yab("FS", "GULAYBOR") == "FS" && Yab("ALAN\\FS", "GULAYBOR") == "FS", "baska sahip taninir (alan adli da)", null);
+            Kontrol(Yab("gulaybor", "GULAYBOR") == null && Yab("ALAN\\GULAYBOR", "gulaybor") == null, "kendi isi yabanci sayilmaz", null);
+            Kontrol(Yab("", "GULAYBOR") == null && Yab(null, "GULAYBOR") == null, "sahip bilinmiyorsa (gunluk kapali) eski davranis", null);
+
+            Ayarla("gonderilmisSpool", null);
+            File.WriteAllText(a, "%PDF-1.4 FS'nin faturasi %%EOF");
+            Cagir("YabanciIsiAyir", a, "FS", "Fatura 12");
+            string baska = Path.Combine(spool, "_baska-kullanici");
+            Kontrol(!File.Exists(a) && Directory.Exists(baska) && Directory.GetFiles(baska).Length == 1,
+                    "baska kullanicinin isi GONDERILMEDI, kenara alindi", null);
+            Kontrol(Directory.Exists(Kuyruk.Kok) == false || Directory.GetFiles(Kuyruk.Kok, "*", SearchOption.AllDirectories).Length == 0,
+                    "kuyruga (bu kullanicinin bilgisayarina) hicbir sey yazilmadi", null);
+            Kontrol(File.ReadAllText(Path.Combine(kok, "jobs.csv")).Contains("baska kullanicinin isi (FS)"), "is gecmisine engel olarak islendi", null);
         }
         catch (Exception ex) { Kontrol(false, "BEKLENMEYEN ISTISNA", ex.ToString()); }
         finally { try { Directory.Delete(kok, true); } catch { } }

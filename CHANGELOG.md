@@ -23,6 +23,15 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
   (yanıt yolda kaybolmuşsa) kayıt tekil kalıyordu ama panele her seferinde yeni uyarı
   ekleniyordu. Artık iş başına bir uyarı.
 
+- **Belge yanlış kişinin bilgisayarına gidebiliyordu:** sunucudaki Print360 yazıcıları
+  bütün kullanıcılara görünür. Bir kullanıcı yanlışlıkla başka birinin yazıcısını
+  (örneğin `Print360 - <başka kullanıcı>`) seçerse çıktı o kişinin bilgisayarından çıkıyordu.
+  Artık sunucu ajanı Windows yazdırma günlüğünden belgenin kime ait olduğuna bakar; başka
+  kullanıcınınsa göndermez, panele uyarı düşer ve dosya 7 gün sonra silinir. Yazdırma günlüğü
+  kapalıysa belgenin sahibi bilinemez ve eski davranış sürer.
+- Varsayılan yazıcı başka bir kullanıcının Print360 yazıcısı olarak kalmışsa artık kişinin
+  kendi yazıcısına düzeltilir (eskiden adı "Print360" ile başlayan her yazıcı kabul ediliyordu).
+
 ---
 
 ## [2026.12.03.0932]

@@ -360,6 +360,53 @@ static class ServerAgent
     [DllImport("winspool.drv", SetLastError = true)]
     static extern bool ClosePrinter(IntPtr hPrinter);
 
+    // "Print360 - ali", "Print360 Yazici Sec - ali", "Print360 PDF - ali": kullanicinin kendi yazicilari
+    static bool KendiYazicisiMi(string yazici, string kullanici)
+    {
+        if (string.IsNullOrEmpty(yazici) || string.IsNullOrEmpty(kullanici)) return false;
+        yazici = yazici.Trim();
+        if (!yazici.StartsWith("Print360", StringComparison.OrdinalIgnoreCase)) return false;
+        int i = yazici.LastIndexOf(" - ", StringComparison.Ordinal);
+        return i > 0 && string.Equals(yazici.Substring(i + 3).Trim(), kullanici.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Olay gunlugundeki sahip "ALAN\ali" ya da "ali" olabilir. Sahip bilinmiyorsa (gunluk kapali)
+    // null doner: eski davranis. Bilinip bu kullanici DEGILSE sahibin adini doner.
+    static string YabanciSahip(string sahip, string kullanici)
+    {
+        if (string.IsNullOrEmpty(sahip)) return null;
+        string s = sahip.Trim();
+        int b = s.LastIndexOf('\\'); if (b >= 0) s = s.Substring(b + 1);
+        if (s.Length == 0 || string.Equals(s, (kullanici ?? "").Trim(), StringComparison.OrdinalIgnoreCase)) return null;
+        return s;
+    }
+
+    // BASKA KULLANICININ ISI. Print360 yazicilari herkese gorunur; FS kullanicisi yanlislikla
+    // "Print360 - GULAYBOR"a yazdirirsa cikti GULAYBOR'un spool dosyasina dusuyor ve bu ajan onu
+    // GULAYBOR'un BILGISAYARINA gonderiyordu: belge yanlis kisiye gidiyordu. Artik gonderilmez;
+    // dosya spool\_baska-kullanici altina alinir (7 gun sonra silinir) ve uyari dusulur.
+    static void YabanciIsiAyir(string spoolFile, string sahip, string doc)
+    {
+        string m = "'" + sahip + "' kullanicisi '" + user + "' kullanicisinin Print360 yazicisina yazdirdi"
+                 + (doc.Length > 0 ? " (belge: " + doc + ")" : "") + ". Belge '" + user
+                 + "' kullanicisinin bilgisayarina GONDERILMEDI. '" + sahip + "' kendi yazicisini (Print360 - " + sahip + ") secip yeniden yazdirmali.";
+        try
+        {
+            string dir = Path.Combine(spoolDir, "_baska-kullanici");
+            Directory.CreateDirectory(dir);
+            File.Move(spoolFile, Path.Combine(dir, DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + "_" + sahip + "_" + Path.GetFileName(spoolFile)));
+        }
+        catch (Exception ex)
+        {
+            Log("Baska kullanicinin isi kenara alinamadi (" + ex.Message + "); yine de GONDERILMEYECEK.");
+            if (!SpoolSil(spoolFile)) gonderilmisSpool = SpoolImzasi(spoolFile);
+        }
+        AppendCsv(jobsCsv, new[] { DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), user, clientName, doc, "", "", "", "",
+                                   "ENGEL: baska kullanicinin isi (" + sahip + ")" });
+        Log("UYARI: " + m);
+        Db.Alert("Yanlis yazici", m);
+    }
+
     static bool YaziciKurulu(string ad)
     {
         try
@@ -513,7 +560,10 @@ static class ServerAgent
                     }
             }
             catch { }
-            if (mevcut.StartsWith("Print360", StringComparison.OrdinalIgnoreCase)) return;
+            // Yalnizca KENDI Print360 yazicisi kabul edilir. Eskiden herhangi bir "Print360..."
+            // yeterliydi: varsayilan baska kullanicinin yazicisiysa (Print360 - FS) duzeltilmiyor,
+            // belgeler o kullanicinin bilgisayarina gidiyordu.
+            if (KendiYazicisiMi(mevcut, user)) return;
 
             if (SetDefaultPrinter(hedef))
             {
@@ -687,8 +737,10 @@ static class ServerAgent
         Adim(1, "SPOOL", Path.GetFileName(spoolFile) + " (" + (spoolBoyut / 1024) + " KB)",
              "kullanici sanal yaziciya yazdirdi, cikti dosyaya dustu");
 
-        string ilkDoc, ilkSayfa;
-        LookupDocInfo(spoolYazma, out ilkDoc, out ilkSayfa);
+        string ilkDoc, ilkSayfa, sahip;
+        LookupDocInfo(spoolYazma, out ilkDoc, out ilkSayfa, out sahip);
+        string yabanci = YabanciSahip(sahip, user);
+        if (yabanci != null) { YabanciIsiAyir(spoolFile, yabanci, ilkDoc); return; }
         string docSafe = BelgeAdiTemizle(ilkDoc);
         Adim(2, "BELGE ADI", (docSafe.Length > 0 ? docSafe : "(okunamadi)")
              + (string.IsNullOrEmpty(ilkSayfa) ? "" : " | " + ilkSayfa + " sayfa"),
@@ -877,6 +929,11 @@ static class ServerAgent
                 foreach (var f in Directory.GetFiles(gonderildi))
                     if (File.GetLastWriteTime(f) < DateTime.Now.AddDays(-1))
                         try { File.Delete(f); } catch { }
+            string baska = Path.Combine(spoolDir, "_baska-kullanici");
+            if (Directory.Exists(baska))
+                foreach (var f in Directory.GetFiles(baska))
+                    if (File.GetLastWriteTime(f) < DateTime.Now.AddDays(-7))
+                        try { File.Delete(f); } catch { }
             string root = @"C:\Print360\archive";
             if (!Directory.Exists(root)) return;
             foreach (var d in Directory.GetDirectories(root))
@@ -1001,7 +1058,12 @@ static class ServerAgent
 
     static void LookupDocInfo(DateTime spoolYazma, out string doc, out string pages)
     {
-        doc = ""; pages = "";
+        string sahip; LookupDocInfo(spoolYazma, out doc, out pages, out sahip);
+    }
+
+    static void LookupDocInfo(DateTime spoolYazma, out string doc, out string pages, out string sahip)
+    {
+        doc = ""; pages = ""; sahip = "";
         try
         {
             var q = new EventLogQuery("Microsoft-Windows-PrintService/Operational",
@@ -1024,13 +1086,13 @@ static class ServerAgent
                             yz.EndsWith("- " + user, StringComparison.OrdinalIgnoreCase))
                         {
                             adaylar.Add(new KeyValuePair<long, DateTime>(ev.RecordId.Value, ev.TimeCreated.Value));
-                            bilgi.Add(new[] { Convert.ToString(p[1].Value), Convert.ToString(p[7].Value) });
+                            bilgi.Add(new[] { Convert.ToString(p[1].Value), Convert.ToString(p[7].Value), Convert.ToString(p[2].Value) });
                         }
                     }
                 }
             }
             int sec = belgeOlaylari.Sec(adaylar, spoolYazma);
-            if (sec >= 0) { doc = bilgi[sec][0]; pages = bilgi[sec][1]; }
+            if (sec >= 0) { doc = bilgi[sec][0]; pages = bilgi[sec][1]; sahip = bilgi[sec][2]; }
             else if (adaylar.Count > 0)
                 Ayr("Belge adi: " + adaylar.Count + " aday olay var ama hicbiri bu ise (yazilma " + spoolYazma.ToString("HH:mm:ss")
                     + ") uymuyor ya da baska ise verildi");
