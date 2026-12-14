@@ -10,6 +10,19 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
 
 ---
 
+## [Yayınlanmamış]
+
+### Eklendi
+- **Web panelinde ikinci tema: Antrasit.** Antrasit arka plan, koyu gri paneller, bal sarısı
+  vurgular ve krem beyaz metin. Sol menüdeki **Tema** bağlantısıyla seçilir; seçim o tarayıcıda
+  hatırlanır, sunucuda ayar gerekmez. Klasik tema değişmedi; giriş sayfası da seçili temayı kullanır.
+
+### Düzeltildi
+- Panelin alt bilgisi hâlâ eski lisans metnini ("para ile satılamaz") gösteriyordu; GPL-3.0 ile
+  çelişiyordu. Artık "Ücretsiz ve açık kaynak — GPL-3.0-or-later" yazıyor.
+
+---
+
 ## [2026.12.11.0844]
 
 ### Düzeltildi

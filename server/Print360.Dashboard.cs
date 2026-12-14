@@ -1860,7 +1860,11 @@ static class Dashboard
         sb.Append("input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cdd7e5;border-radius:8px;font-size:14px;margin-bottom:12px}");
         sb.Append("button{width:100%;padding:10px;background:#1f3a5f;color:#fff;border:0;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer}");
         sb.Append(".err{color:#c0392b;font-size:13px;margin-bottom:10px}");
-        sb.Append("</style></head><body><div class='box'>");
+        sb.Append("html[data-tema=antrasit] body{background:#1B1D1F}html[data-tema=antrasit] .box{background:#25282B;color:#F7F4EB}");
+        sb.Append("html[data-tema=antrasit] .box h1{color:#F5B942}html[data-tema=antrasit] .box p{color:#b9b4a6}");
+        sb.Append("html[data-tema=antrasit] input{background:#1B1D1F;color:#F7F4EB;border-color:#3a3e42}");
+        sb.Append("html[data-tema=antrasit] button{background:#F5B942;color:#1B1D1F}");
+        sb.Append("</style>").Append(TemaBetik).Append("</head><body><div class='box'>");
         sb.Append("<h1>&#128424; Print360</h1><p>Yazd&#305;rma Paneli</p>");
         if (engel) sb.Append("<div class='err'>&Ccedil;ok fazla hatal&#305; deneme. 15 dakika sonra tekrar deneyin.</div>");
         else if (wrong) sb.Append("<div class='err'>Hatal&#305; giri&#351;, tekrar deneyin.</div>");
@@ -3273,7 +3277,8 @@ static class Dashboard
         sb.Append("code{background:#f1f5f9;padding:2px 6px;border-radius:5px;font-size:12.5px}");
         sb.Append("a{color:var(--mrk)}");
         sb.Append("footer{font-size:11.5px;color:#94a3b8;margin-top:30px;padding-top:18px;border-top:1px solid var(--cizgi);line-height:1.7}");
-        sb.Append("</style></head><body><nav><div class='brand'>&#128424; <span>Print360")
+        sb.Append(TemaCss);
+        sb.Append("</style>").Append(TemaBetik).Append("</head><body><nav><div class='brand'>&#128424; <span>Print360")
           .Append("<small>Yazd&#305;rma Y&ouml;netimi</small></span></div><div class='sep'></div>");
         NavLink(sb, "/", "genel", active, "&#128200; Genel Bak&#305;&#351;");
         NavLink(sb, "/makineler", "makineler", active, "&#128421; Makineler (AD)");
@@ -3296,8 +3301,10 @@ static class Dashboard
         NavLink(sb, "/kuyruk", "kuyruk", active, "&#128230; Kuyruk" + (ayrilanSayi > 0
             ? " <span style='background:#e05555;color:#fff;border-radius:10px;padding:1px 8px;font-size:11px'>" + ayrilanSayi + "</span>" : ""));
         NavLink(sb, "/uyarilar", "uyarilar", active, "&#128276; Uyar&#305;lar" + rozet);
+        sb.Append("<a href='#' onclick='p360Tema();return false' style='margin-top:18px' title='Panel temas&#305;n&#305; de&#287;i&#351;tir (bu taray&#305;c&#305;da hat&#305;rlan&#305;r)'>")
+          .Append("&#127912; Tema: <span id='p360TemaAd'>Klasik</span></a>");
         if (AuthAktif())
-            sb.Append("<a href='/cikis' style='margin-top:18px;opacity:.75'>&#128274; &Ccedil;&#305;k&#305;&#351;</a>");
+            sb.Append("<a href='/cikis' style='opacity:.75'>&#128274; &Ccedil;&#305;k&#305;&#351;</a>");
         sb.Append("</nav><main><h1>")
           .Append(active == "kuyruk" ? "G&ouml;nderim Kuyru&#287;u"
                 : active == "makineler" ? "Makineler &mdash; Active Directory Takibi"
@@ -3319,10 +3326,54 @@ static class Dashboard
           .Append("omer.carnacar@outlook.com.tr</a> &bull; ")
           .Append("<a href='https://www.linkedin.com/in/omercarnacar/' target='_blank' rel='noopener' ")
           .Append("style='color:#3f77c9;text-decoration:underline' title='LinkedIn profili'>LinkedIn</a><br>")
-          .Append("&Uuml;cretsiz s&uuml;r&uuml;m &mdash; s&#305;n&#305;rs&#305;z kullan&#305;m, <b>para ile sat&#305;lamaz</b>.")
+          .Append("&Uuml;cretsiz ve a&ccedil;&#305;k kaynak &mdash; GPL-3.0-or-later.")
           .Append("</footer></main></body></html>");
         return sb.ToString();
     }
+
+    // ---- 2. TEMA: ANTRASIT ----
+    // Antrasit arka plan #1B1D1F, koyu gri paneller #25282B, bal sarisi vurgular #F5B942,
+    // krem beyaz metinler #F7F4EB. Secim tarayicida saklanir (localStorage); sunucuda ayar yok,
+    // her panel kullanicisi kendisi secer. Varsayilan klasik tema DEGISMEDI.
+    const string TemaBetik =
+        "<script>(function(){try{var t=localStorage.getItem('p360tema');if(t)document.documentElement.setAttribute('data-tema',t);}catch(e){}})();" +
+        "function p360TemaAdi(){var e=document.getElementById('p360TemaAd');if(e)e.textContent=document.documentElement.getAttribute('data-tema')==='antrasit'?'Antrasit':'Klasik';}" +
+        "function p360Tema(){var y=document.documentElement.getAttribute('data-tema')==='antrasit'?'':'antrasit';" +
+        "try{localStorage.setItem('p360tema',y);}catch(e){}document.documentElement.setAttribute('data-tema',y);p360TemaAdi();}" +
+        "document.addEventListener('DOMContentLoaded',p360TemaAdi);</script>";
+
+    const string A = "html[data-tema=antrasit] ";
+    const string TemaCss =
+        A + "{--bg:#1B1D1F;--yzy:#25282B;--mrk:#F5B942;--mrk2:#F7C766;--acik:#2E2A20;--metin:#F7F4EB;--soluk:#B9B4A6;" +
+            "--cizgi:#34383C;--yesil:#4ADE80;--turuncu:#F5B942;--kirmizi:#F87171;" +
+            "--golge:0 1px 2px rgba(0,0,0,.25),0 4px 12px rgba(0,0,0,.28);--golge2:0 2px 4px rgba(0,0,0,.3),0 12px 28px rgba(0,0,0,.4);color-scheme:dark}" +
+        A + "nav{background:#25282B;color:#D9D4C5;border-right:1px solid #34383C}" +
+        A + "nav .brand small{color:#F5B942}" + A + "nav .sep{background:#34383C}" +
+        A + "nav a{color:#D9D4C5}" + A + "nav a:hover{background:rgba(245,185,66,.10);color:#F7F4EB}" +
+        A + "nav a.act{background:rgba(245,185,66,.16);color:#F7F4EB;box-shadow:inset 3px 0 0 #F5B942}" +
+        A + "th{background:#2B2E32}" + A + "td{border-top-color:#2F3236}" +
+        A + "tbody tr:hover td," + A + "tr:hover td{background:#2B2E32}" +
+        A + ".mut{color:#8F8A7D}" +
+        A + ".rz-ak{background:rgba(74,222,128,.12);color:#86EFAC;border-color:rgba(74,222,128,.35)}" + A + ".rz-ak i{background:#4ADE80}" +
+        A + ".rz-uy{background:rgba(245,185,66,.13);color:#F5B942;border-color:rgba(245,185,66,.4)}" + A + ".rz-uy i{background:#F5B942}" +
+        A + ".rz-kp{background:rgba(248,113,113,.12);color:#FCA5A5;border-color:rgba(248,113,113,.35)}" + A + ".rz-kp i{background:#F87171}" +
+        A + ".rz-ps{background:#2B2E32;color:#B9B4A6;border-color:#3A3E42}" + A + ".rz-ps i{background:#8F8A7D}" +
+        A + ".info{background:#2E2A20;border-color:#5C4A1F;border-left-color:#F5B942}" +
+        A + ".warn{background:#2F2618;border-color:#6B4F1A;border-left-color:#E8833A}" +
+        A + ".tabs a{color:#D9D4C5}" + A + ".tabs a.act{color:#1B1D1F;box-shadow:0 2px 8px rgba(245,185,66,.3)}" +
+        A + ".dateform button," + A + "button[type=submit]{color:#1B1D1F}" +
+        A + ".dateform button:hover," + A + "button[type=submit]:hover{background:#E0A52F}" +
+        A + "input," + A + "select," + A + "textarea{background:#1B1D1F;color:#F7F4EB;border-color:#3A3E42}" +
+        A + "input:focus{box-shadow:0 0 0 3px rgba(245,185,66,.2)}" +
+        A + ".cbarwrap{background:#2F3236}" + A + ".cbar{background:linear-gradient(90deg,#F5B942,#F8D27C)}" +
+        A + ".cval{color:#B9B4A6}" + A + "code{background:#2F3236;color:#F7F4EB}" +
+        A + "pre{background:#25282B !important;color:#F7F4EB}" +
+        A + "footer{color:#8F8A7D}" + A + "footer a{color:#F5B942 !important}" +
+        // Icerikteki satir ici acik renkler
+        A + "[style*='background:#1f3a5f']{background:#F5B942 !important;color:#1B1D1F !important}" +
+        A + "[style*='color:#1f3a5f']{color:#F5B942 !important}" +
+        A + "[style*='background:#eef3fa']," + A + "[style*='background:#f4f7fb']{background:#2E2A20 !important}" +
+        A + "[style*='background:#fff']{background:#25282B !important;color:#F7F4EB}";
 
     static void NavLink(StringBuilder sb, string href, string key, string active, string label)
     {
