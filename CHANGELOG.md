@@ -10,7 +10,7 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
 
 ---
 
-## [Yayınlanmamış]
+## [2026.12.16.0841]
 
 ### Eklendi
 - **Web panelinde ikinci tema: Antrasit.** Antrasit arka plan, koyu gri paneller, bal sarısı
