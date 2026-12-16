@@ -298,13 +298,17 @@ static class ServerAgent
     static void LoadRule(string tip, string ad, out bool engel, out int kota)
     {
         engel = false; kota = 0;
-        var dt = Db.Query("SELECT Engel, Kota FROM Rules WHERE Tip=@t AND Ad=@a", "@t", tip, "@a", ad);
+        // Ad karsilastirmasi burada yapilir: SQLite'ta "=" BUYUK/kucuk harfe duyarlidir. Kural
+        // "ayse" icin kayitliyken oturum "AYSE" adiyla acilirsa engel ve kota uygulanmiyordu.
+        var dt = Db.Query("SELECT Engel, Kota, Ad FROM Rules WHERE Tip=@t", "@t", tip);
         if (dt != null)
         {
-            if (dt.Rows.Count > 0)
+            foreach (System.Data.DataRow r in dt.Rows)
             {
-                engel = Convert.ToBoolean(dt.Rows[0][0]);
-                kota = Convert.ToInt32(dt.Rows[0][1]);
+                if (!string.Equals(Convert.ToString(r[2]), ad, StringComparison.OrdinalIgnoreCase)) continue;
+                engel = engel || Convert.ToBoolean(r[0]);
+                int k = Convert.ToInt32(r[1]);
+                if (k > 0 && (kota == 0 || k < kota)) kota = k;
             }
             return;
         }
@@ -329,7 +333,7 @@ static class ServerAgent
     // Kullanicinin bugunku sayfa toplami (kota denetimi icin) - once SQL, sonra CSV
     static int TodayPages()
     {
-        var o = Db.Scalar("SELECT ISNULL(SUM(Sayfa),0) FROM Jobs WHERE Kullanici=@u AND Durum='OK' AND Tarih >= CAST(GETDATE() AS DATE)", "@u", user);
+        var o = Db.Scalar("SELECT ISNULL(SUM(Sayfa),0) FROM Jobs WHERE UPPER(Kullanici)=UPPER(@u) AND Durum='OK' AND Tarih >= CAST(GETDATE() AS DATE)", "@u", user);
         if (o != null) return Convert.ToInt32(o);
         int sum = 0;
         try
@@ -339,7 +343,7 @@ static class ServerAgent
             foreach (var line in File.ReadAllLines(jobsCsv))
             {
                 var p = SplitCsv(line);
-                if (p.Length >= 5 && p[0].StartsWith(bugun) && p[1] == user
+                if (p.Length >= 5 && p[0].StartsWith(bugun) && string.Equals(p[1], user, StringComparison.OrdinalIgnoreCase)
                     && (p.Length < 9 || p[8] == "OK"))
                 {
                     int n; if (int.TryParse(p[4], out n)) sum += n;

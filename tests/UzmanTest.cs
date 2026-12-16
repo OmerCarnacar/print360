@@ -75,6 +75,7 @@ partial class UzmanTest
             IslenmisIsTekrarBasilmaz();
             BildirimDogruSunucuya();
             BildirimKabulu();
+            PanelSayfalari();
             Gunlukler();
         }
         catch (Exception ex) { Kontrol(false, "BEKLENMEYEN ISTISNA", ex.ToString()); }
@@ -614,6 +615,82 @@ partial class UzmanTest
             using (var wc = new WebClient()) { wc.Encoding = Encoding.UTF8; wc.UploadString(url, "POST", satir); }
         int uyari = Db.UyarilariOku(500).Count(u => string.Join("|", u).Contains(ad));
         Kontrol(uyari == 1, "ayni HATA bildirimi 3 kez geldi: panelde BIR uyari", uyari + " uyari");
+    }
+
+    static string Sayfa(string yol, string govde = null)
+    {
+        using (var wc = new WebClient())
+        {
+            wc.Encoding = Encoding.UTF8; wc.Proxy = null;
+            string u = "http://localhost:" + sunucuPort + yol;
+            if (govde == null) return wc.DownloadString(u);
+            wc.Headers[HttpRequestHeader.ContentType] = "application/x-www-form-urlencoded";
+            return wc.UploadString(u, "POST", govde);
+        }
+    }
+
+    static void IsEkle(string gun, string kul, string belge, string dosya, int kb)
+    {
+        Db.Exec("INSERT INTO Jobs(Tarih,Kullanici,Makine,Belge,Sayfa,Dosya,Kagit,KB,Durum) VALUES(@t,@u,@m,@b,1,@f,'A4',@kb,'OK')",
+            "@t", gun + " 10:00:00", "@u", kul, "@m", "OFIS-PC", "@b", belge, "@f", dosya, "@kb", kb);
+    }
+
+    static void PanelSayfalari()
+    {
+        Console.WriteLine("--- 23. Panel sayfalari: formlar silinmez, arama/rapor/disa aktarim dogru");
+        const string YENILE = "http-equiv='refresh'";
+        Kontrol(!Sayfa("/yetki").Contains(YENILE) && !Sayfa("/veritabani").Contains(YENILE) && !Sayfa("/tani").Contains(YENILE),
+                "form/rapor sayfalari 15 sn'de bir YENILENMEZ (kaydedilmemis girisler siliniyordu)", null);
+        Kontrol(Sayfa("/").Contains(YENILE), "genel bakis otomatik yenilenmeye devam ediyor", null);
+        Kontrol(!Sayfa("/veritabani").Contains("CSV/dosya modundas"), "SQLite kullanilirken 'CSV modundasiniz' uyarisi yok", null);
+
+        // Listede baska hicbir kaydi olmayan (AD'ye ulasilamiyor, hic yazdirmamis) engelli kisi
+        Db.Exec("INSERT INTO Rules(Tip,Ad,Engel,Kota) VALUES('user','hic.yazdirmayan',1,0)");
+        Db.Exec("INSERT INTO Rules(Tip,Ad,Engel,Kota) VALUES('machine','DEPO-PC',1,0)");
+        string y = Sayfa("/yetki");
+        Kontrol(y.Contains("name='b_u_hic.yazdirmayan' value='1' checked") && y.Contains("name='b_m_DEPO-PC' value='1' checked"),
+                "kayitli kurallar formda gorunur (gorunmeyen kural kaydetmede siliniyordu)", null);
+        Db.Exec("DELETE FROM Rules");
+
+        string eski = DateTime.Today.AddDays(-200).ToString("yyyy-MM-dd"), gecen = DateTime.Today.AddDays(-100).ToString("yyyy-MM-dd");
+        IsEkle(eski, "ayse", "ŞUBE FİŞİ", "t23_1.pdf", 1536);
+        IsEkle(gecen, "ayse", "basilamayan", "t23_2.pdf", 10);
+        Func<string, bool> Bulur = q => Sayfa("/isler?q=" + Uri.EscapeDataString(q)).Contains("t23_1.pdf");
+        Kontrol(Bulur("ŞUBE"), "Turkce harfli arama calisiyor", null);
+        Kontrol(Bulur("şube fişi"), "arama i/İ ve ş/Ş farkini gozetmez", null);
+        Kontrol(!Bulur("olmayan belge"), "eslesmeyen arama bos doner", null);
+
+        string aralik = "/periyot?from=&to=" + DateTime.Today.AddDays(-150).ToString("yyyy-MM-dd");
+        string per = Sayfa(aralik);
+        string gun = DateTime.Today.AddDays(-200).ToString("dd.MM ddd", new System.Globalization.CultureInfo("tr-TR"));
+        string gun2 = DateTime.Today.AddDays(-100).ToString("dd.MM ddd", new System.Globalization.CultureInfo("tr-TR"));
+        Kontrol(per.Contains(gun) && !per.Contains(gun2), "yalniz bitis tarihi verilince uygulaniyor (yok sayiliyordu)", null);
+        string csvP = Sayfa("/export" + aralik.Replace("/periyot", "/periyot.csv"));
+        Kontrol(csvP.Contains(eski) && !csvP.Contains(gecen), "Excel ciktisi sayfayla ayni araligi verir", csvP);
+
+        Db.Exec("INSERT INTO Printed(Tarih,Makine,Dosya,Yazici,Durum) VALUES(GETDATE(),'OFIS-PC','t23_2.pdf','HP','HATA: kagit bitti')");
+        string satir = Sayfa("/export/isler.csv").Split('\n').FirstOrDefault(l => l.Contains("basilamayan")) ?? "";
+        Kontrol(satir.Contains("Basilamadi") && !satir.Contains("Teslim edildi"), "Excel'de basilamayan is 'Teslim edildi' gorunmez", satir);
+        string kulSatir = Sayfa("/export/kullanicilar.csv").Split('\n').FirstOrDefault(l => l.StartsWith("ayse;")) ?? "";
+        Kontrol(kulSatir.Contains(";1,5;"), "Excel'de MB ondalik virgulle (1.5 tarih oluyordu)", kulSatir);
+        Db.Exec("DELETE FROM Jobs WHERE Dosya IN('t23_1.pdf','t23_2.pdf')");
+
+        Db.Alert("Test", "okunmamis uyari");
+        Sayfa("/uyarilar/okundu");
+        Kontrol(Convert.ToInt32(Db.Scalar("SELECT COUNT(*) FROM Alerts WHERE Okundu=0")) > 0, "baglantiya tiklamak (GET) uyarilari okundu yapmaz", null);
+        Sayfa("/uyarilar/okundu", "");
+        Kontrol(Convert.ToInt32(Db.Scalar("SELECT COUNT(*) FROM Alerts WHERE Okundu=0")) == 0, "dugme (POST) okundu yapar", null);
+
+        Kontrol(typeof(Dashboard).GetMethod("IcerikAdi", OZEL) != null
+                && (string)Cagir(typeof(Dashboard), "IcerikAdi", "inline", "a~Şube; 1.pdf") == "inline; filename=\"a~_ube; 1.pdf\"; filename*=UTF-8''a~%C5%9Eube%3B%201.pdf",
+                "PDF adi bosluk / ';' / Turkce harfte bozulmaz", null);
+
+        var rz = typeof(Dashboard).GetMethod("RaporZamani", OZEL);
+        Func<string, string, string, bool> Vakit = (saat, son, simdi) => rz != null && (bool)rz.Invoke(null, new object[] { saat, son, DateTime.Parse(simdi) });
+        Kontrol(Vakit("8:00", "2026-12-15", "2026-12-16 08:00:10") && Vakit("08:00", "2026-12-15", "2026-12-16 08:00:10"), "rapor saati '8:00' da kabul edilir (rapor hic gitmiyordu)", null);
+        Kontrol(Vakit("08:00", "2026-12-15", "2026-12-16 09:30:00"), "sunucu o dakikada kapaliysa rapor acilista gider", null);
+        Kontrol(rz != null && !Vakit("08:00", "2026-12-16", "2026-12-16 09:30:00") && !Vakit("08:00", "2026-12-15", "2026-12-16 07:59:00"), "ayni gun ikinci kez ya da erken gitmez", null);
+        Kontrol(rz != null && !Vakit("08:00", "", "2026-12-16 15:00:00"), "yeni ayarlandiysa gunun ortasinda hemen gitmez", null);
     }
 
     static void Gunlukler()

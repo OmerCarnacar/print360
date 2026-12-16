@@ -18,6 +18,25 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
   hatırlanır, sunucuda ayar gerekmez. Klasik tema değişmedi; giriş sayfası da seçili temayı kullanır.
 
 ### Düzeltildi
+- **Yetkiler sayfasında işaretlenen kutular kaydedilmeden siliniyordu.** Panel 15 saniyede bir kendini
+  yeniliyor, Yetkiler, Veritabanı ve Tanı sayfalarındaki kaydedilmemiş girişler kayboluyordu. Bu
+  sayfalar artık otomatik yenilenmiyor.
+- **Yetki kaydı, listede görünmeyen kişilerin engelini siliyordu.** Active Directory'ye o an
+  ulaşılamazsa hiç yazdırmamış kullanıcı ve makinelerin kuralları kayboluyordu. Kayıtlı kurallar
+  artık her zaman listelenir (web paneli ve masaüstü paneli).
+- **Engel ve kota, kullanıcı adının büyük/küçük harfiyle aşılabiliyordu** (SQLite kullanan
+  kurulumlar): "ayse" için yazılan kural "AYSE" oturumuna uygulanmıyordu.
+- **Günlük e-posta raporu bazı durumlarda hiç gitmiyordu:** `Saat=8:00` yazılınca ("08:00" yerine) ya da
+  sunucu tam o dakikada kapalıyken. Artık iki yazım da geçerli; kaçan rapor aynı gün açılışta gider.
+- İşler aramasında Türkçe harfli kelimeler ("şube") sonuç vermiyordu; i/İ farkı da artık gözetilmiyor.
+- Periyotlar'da yalnız bitiş tarihi girilince yok sayılıyordu; Excel çıktısı da sayfadan farklı
+  aralık verebiliyordu.
+- Excel çıktıları: basılamayan işler "Teslim edildi" görünüyordu; MB değeri (1.5) Türkçe Excel'de
+  tarihe dönüşüyordu.
+- SQLite kullanılırken Veritabanı sayfası "CSV modundasınız" uyarısı gösteriyordu.
+- Arşivden açılan PDF'in adı boşluk veya Türkçe harfte bozuluyordu.
+- Tanı sayfası uzun günlük satırlarında ekranın sağından taşıyordu.
+- Uyarılar bir bağlantıyla (GET) okundu yapılabiliyordu; artık yalnızca düğmeyle.
 - Panelin alt bilgisi hâlâ eski lisans metnini ("para ile satılamaz") gösteriyordu; GPL-3.0 ile
   çelişiyordu. Artık "Ücretsiz ve açık kaynak — GPL-3.0-or-later" yazıyor.
 

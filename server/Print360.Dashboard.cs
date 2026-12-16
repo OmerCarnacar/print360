@@ -373,8 +373,9 @@ static class Dashboard
                     string bugun = DateTime.Today.ToString("yyyy-MM-dd");
                     string sonGonderim = "";
                     try { if (File.Exists(mailLastFile)) sonGonderim = File.ReadAllText(mailLastFile).Trim(); } catch { }
-                    if (DateTime.Now.ToString("HH:mm") == saat && sonGonderim != bugun)
+                    if (RaporZamani(saat, sonGonderim, DateTime.Now) && mailSonGun != bugun)
                     {
+                        mailSonGun = bugun;   // mail-last.txt yazilamasa da gunde bir kez
                         if (SendReport())
                         {
                             File.WriteAllText(mailLastFile, bugun);
@@ -392,6 +393,23 @@ static class Dashboard
             catch (Exception ex) { Log("MailMonitor: " + Ortak.HataDetayi(ex)); }
             Thread.Sleep(30000);
         }
+    }
+
+    static string mailSonGun;
+
+    // Gunluk raporun vakti geldi mi? Eskiden saat METIN olarak esitlenirdi: "8:00" yazilirsa
+    // ("08:00" degil) rapor HIC gitmiyor, sunucu o dakikada kapaliysa da o gunun raporu atlaniyordu.
+    static bool RaporZamani(string saat, string sonGonderim, DateTime simdi)
+    {
+        if (sonGonderim == simdi.ToString("yyyy-MM-dd")) return false;
+        DateTime s;
+        if (!DateTime.TryParseExact((saat ?? "").Trim().Replace('.', ':'), new[] { "H:mm", "HH:mm", "H:mm:ss" },
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out s))
+            s = new DateTime(1, 1, 1, 8, 0, 0);
+        double gecen = (simdi.TimeOfDay - s.TimeOfDay).TotalMinutes;
+        if (gecen < 0) return false;
+        // Hic rapor gonderilmemisse (yeni ayarlandi) gunun ortasinda hemen gonderme.
+        return sonGonderim.Length > 0 || gecen < 5;
     }
 
     static bool SendReport()
@@ -1743,7 +1761,8 @@ static class Dashboard
                 return null;
             }
             case "/uyarilar/okundu":
-                Db.Exec("UPDATE Alerts SET Okundu=1 WHERE Okundu=0"); Db.UyarilariOkunduIsaretle();
+                // Yalnizca POST: bir baglantiya tiklamak (GET) uyarilari okundu yapamasin.
+                if (req.HttpMethod == "POST") { Db.Exec("UPDATE Alerts SET Okundu=1 WHERE Okundu=0"); Db.UyarilariOkunduIsaretle(); }
                 Redirect(ctx, "/uyarilar");
                 return null;
             default: return Page("genel", PageOverview());
@@ -1863,7 +1882,7 @@ static class Dashboard
         sb.Append("html[data-tema=antrasit] body{background:#1B1D1F}html[data-tema=antrasit] .box{background:#25282B;color:#F7F4EB}");
         sb.Append("html[data-tema=antrasit] .box h1{color:#F5B942}html[data-tema=antrasit] .box p{color:#b9b4a6}");
         sb.Append("html[data-tema=antrasit] input{background:#1B1D1F;color:#F7F4EB;border-color:#3a3e42}");
-        sb.Append("html[data-tema=antrasit] button{background:#F5B942;color:#1B1D1F}");
+        sb.Append("html[data-tema=antrasit] button{background:#F5B942;color:#1B1D1F}html[data-tema=antrasit] .err{color:#F87171}");
         sb.Append("</style>").Append(TemaBetik).Append("</head><body><div class='box'>");
         sb.Append("<h1>&#128424; Print360</h1><p>Yazd&#305;rma Paneli</p>");
         if (engel) sb.Append("<div class='err'>&Ccedil;ok fazla hatal&#305; deneme. 15 dakika sonra tekrar deneyin.</div>");
@@ -2220,9 +2239,15 @@ static class Dashboard
         var rules = LoadRules();
         var adUsers = LoadAdUsers();
         var ad = LoadAd();
+        // Kayitli kurallarin adlari da listelenir: kaydetme TUM kurallari silip formu yazar. AD'ye o an
+        // ulasilamazsa, hic yazdirmamis kisinin engeli formda olmadigi icin sessizce siliniyordu.
+        var kuralKisi = rules.Values.Where(r => r[0].Equals("user", StringComparison.OrdinalIgnoreCase)).Select(r => r[1]);
+        var kuralMakine = rules.Values.Where(r => r[0].Equals("machine", StringComparison.OrdinalIgnoreCase)).Select(r => r[1]);
         var users = adUsers.Select(u => u.Sam).Union(all.Select(s => s.User), StringComparer.OrdinalIgnoreCase)
+                           .Union(kuralKisi, StringComparer.OrdinalIgnoreCase)
                            .Where(n => n.Length > 0).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
         var machines = ad.Select(a => a.Name).Union(all.Select(s => s.Machine), StringComparer.OrdinalIgnoreCase)
+                         .Union(kuralMakine, StringComparer.OrdinalIgnoreCase)
                          .Where(n => n.Length > 0).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
 
         var sb = new StringBuilder();
@@ -2676,7 +2701,7 @@ static class Dashboard
         sb.Append("<div style='margin:10px 0 18px'>")
           .Append("<a href='/tani/paket' style='").Append(dugme).Append("'>&#128230; Sunucu tan&#305; paketini indir</a>")
           .Append("<form method='post' action='/tani/hata-ayiklama' style='display:inline'>")
-          .Append("<button type='submit' style='").Append(dugme).Append(haAcik ? ";background:#c0392b" : "").Append("'>")
+          .Append("<button type='submit' style='").Append(haAcik ? dugme.Replace("#1f3a5f", "#c0392b") : dugme).Append("'>")
           .Append(haAcik ? "&#128308; Hata ay&#305;klama A&Ccedil;IK (biti&#351; " + Ortak.HataAyiklamaBitisi().ToString("dd.MM HH:mm") + ") &mdash; kapat"
                          : "&#128270; Hata ay&#305;klama modunu a&ccedil; (24 saat)")
           .Append("</button></form>")
@@ -2845,10 +2870,10 @@ static class Dashboard
     }
 
     // ---- Veritabani sayfasi: kurulumda SQL secilmediyse panelden aktiflestir ----
-    static string vtMesaj, vtHata;
-
     static string PageVeritabani(HttpListenerContext ctx)
     {
+        // Yerel: eskiden statikti, sonuc mesaji panel yeniden baslayana kadar herkese gorunuyordu.
+        string vtMesaj = null, vtHata = null;
         if (ctx.Request.HttpMethod == "POST")
         {
             string body;
@@ -2901,7 +2926,7 @@ static class Dashboard
             sb.Append("<div class='info'><b>Veritaban&#305; ba&#287;l&#305;.</b> T&uuml;m kay&#305;tlar MSSQL'e yaz&#305;l&#305;yor; ")
               .Append("raporlar, kotalar ve merkezi sayaçlar tam olarak &ccedil;al&#305;&#351;&#305;yor. ")
               .Append("Ayarlar&#305; de&#287;i&#351;tirmek i&ccedil;in a&#351;a&#287;&#305;daki formu kullanabilirsiniz.</div>");
-        else
+        else if (motor == Db.DbMotor.Yok)   // SQLite'ta da gosteriliyordu; yukaridaki "SQLite kullaniliyor" ile celisiyordu
             sb.Append("<div class='warn'><b>&#350;u anda CSV/dosya modundas&#305;n&#305;z.</b> Sistem tam &ccedil;al&#305;&#351;&#305;yor, ")
               .Append("ancak ge&ccedil;mi&#351;e d&ouml;n&uuml;k raporlama ve kotalar i&ccedil;in MSSQL &ouml;nerilir. ")
               .Append("Kurulumda veritaban&#305;n&#305; se&ccedil;mediyseniz buradan etkinle&#351;tirebilirsiniz.")
@@ -3020,27 +3045,30 @@ static class Dashboard
         return sb.ToString();
     }
 
+    // Rapor araligi; sayfa ve Excel ciktisi AYNI kurali kullanir. Tarihlerden biri bile verildiyse
+    // ozel araliktir: eskiden yalniz bitis girilince yok sayiliyor, sayfada "bastan beri" gorunen
+    // aralik Excel'de son 30 gune iniyordu.
+    static string Aralik(string q, string qf, string qt, DateTime simdi, out DateTime from, out DateTime to)
+    {
+        DateTime t;
+        bool f = DateTime.TryParse(qf, out from), b = DateTime.TryParse(qt, out t);
+        to = b ? t.Date.AddDays(1).AddTicks(-1) : simdi;
+        if (f || b) { if (!f) from = DateTime.MinValue; return "ozel"; }
+        switch (q)
+        {
+            case "bugun": from = simdi.Date; return q;
+            case "hafta": from = simdi.Date.AddDays(-(((int)simdi.DayOfWeek + 6) % 7)); return q; // Pazartesi
+            case "ay": from = new DateTime(simdi.Year, simdi.Month, 1); return q;
+            default: from = simdi.Date.AddDays(-29); return "30gun";
+        }
+    }
+
     static string PagePeriods(HttpListenerRequest req)
     {
         var sent = LoadSent().Where(s => s.Status == "OK").ToList();
         DateTime from, to;
-        string q = req.QueryString["aralik"] ?? "30gun";
-        string qf = req.QueryString["from"], qt = req.QueryString["to"];
-        if (!string.IsNullOrEmpty(qf) && DateTime.TryParse(qf, out from)) { q = "ozel"; }
-        else from = DateTime.MinValue;
-        if (!string.IsNullOrEmpty(qt) && DateTime.TryParse(qt, out to)) to = to.Date.AddDays(1).AddSeconds(-1);
-        else to = DateTime.Now;
-        if (q != "ozel")
-        {
-            switch (q)
-            {
-                case "bugun": from = DateTime.Today; break;
-                case "hafta": from = DateTime.Today.AddDays(-(((int)DateTime.Today.DayOfWeek + 6) % 7)); break; // Pazartesi
-                case "ay": from = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1); break;
-                default: from = DateTime.Today.AddDays(-29); q = "30gun"; break;
-            }
-            to = DateTime.Now;
-        }
+        string q = Aralik(Ortak.SorguDegeri(req.RawUrl, "aralik"), Ortak.SorguDegeri(req.RawUrl, "from"),
+                          Ortak.SorguDegeri(req.RawUrl, "to"), DateTime.Now, out from, out to);
         var range = sent.Where(s => s.Time >= from && s.Time <= to).ToList();
 
         var sb = new StringBuilder();
@@ -3122,10 +3150,11 @@ static class Dashboard
     {
         var sent = LoadSent();
         var printed = LoadPrinted();
-        string f = (req.QueryString["q"] ?? "").Trim();
+        // QueryString ANSI cozer: "şube" aramasi bozulup hicbir sey bulmuyordu.
+        string f = (Ortak.SorguDegeri(req.RawUrl, "q") ?? "").Trim();
         var list = Enumerable.Reverse(sent);
         if (f.Length > 0)
-            list = list.Where(s => (s.User + " " + s.Machine + " " + s.Doc).IndexOf(f, StringComparison.OrdinalIgnoreCase) >= 0);
+            list = list.Where(s => Ortak.MetinIcerir(s.User + " " + s.Machine + " " + s.Doc, f));
 
         var sb = new StringBuilder();
         sb.Append("<a class='exp' href='/export/isler.csv'>&#11015; Excel'e Aktar</a>");
@@ -3185,7 +3214,9 @@ static class Dashboard
     {
         var sb = new StringBuilder();
         sb.Append("<!doctype html><html lang='tr'><head><meta charset='utf-8'>");
-        if (active != "periyot" && active != "isler")
+        // Form ve rapor iceren sayfalar yenilenmez: Yetkiler'de isaretlenen kutular, Veritabani'nda
+        // yazilan sifre ve Tani'da hazirlanan rapor 15 sn'de bir siliniyordu.
+        if (active != "periyot" && active != "isler" && active != "yetki" && active != "veritabani" && active != "tani")
             sb.Append("<meta http-equiv='refresh' content='15'>");
         sb.Append("<title>Print360 Panel</title><style>");
         // ---- MODERN TASARIM SISTEMI (2026) ----
@@ -3209,7 +3240,7 @@ static class Dashboard
         sb.Append("nav a:hover{background:rgba(255,255,255,.09);color:#fff}");
         sb.Append("nav a.act{background:rgba(255,255,255,.16);color:#fff;font-weight:600;box-shadow:inset 3px 0 0 #a5b4fc}");
         // --- Icerik ---
-        sb.Append("main{flex:1;padding:30px 36px;max-width:1280px}");
+        sb.Append("main{flex:1;min-width:0;padding:30px 36px;max-width:1280px}");
         sb.Append("h1{font-size:24px;font-weight:700;margin:0 0 22px;letter-spacing:-.5px}");
         sb.Append("h2{font-size:14px;font-weight:600;margin:30px 0 10px;color:var(--soluk);");
         sb.Append("text-transform:uppercase;letter-spacing:.7px}");
@@ -3372,6 +3403,7 @@ static class Dashboard
         // Icerikteki satir ici acik renkler
         A + "[style*='background:#1f3a5f']{background:#F5B942 !important;color:#1B1D1F !important}" +
         A + "[style*='color:#1f3a5f']{color:#F5B942 !important}" +
+        A + "[style*=';color:#c0392b']," + A + "[style^='color:#c0392b']{color:#F87171 !important}" + A + "[style*='color:#b9770e']{color:#F5B942 !important}" +
         A + "[style*='background:#eef3fa']," + A + "[style*='background:#f4f7fb']{background:#2E2A20 !important}" +
         A + "[style*='background:#fff']{background:#25282B !important;color:#F7F4EB}";
 
@@ -3398,6 +3430,15 @@ static class Dashboard
     static string H(string s)
     {
         return WebUtility.HtmlEncode(s ?? "");
+    }
+
+    // Dosya adinda bosluk, ';' ya da Turkce harf olabilir (belge adi gomulu). Tirnaksiz yazilinca
+    // tarayici adi ilk boslukta kesiyor, uzanti da kayboluyordu. RFC 6266: ASCII yedek + UTF-8 ad.
+    static string IcerikAdi(string tur, string ad)
+    {
+        var y = new StringBuilder();
+        foreach (char c in ad) y.Append(c < 32 || c > 126 || c == '"' || c == '\\' || c == '%' ? '_' : c);
+        return tur + "; filename=\"" + y + "\"; filename*=UTF-8''" + Uri.EscapeDataString(ad).Replace("'", "%27").Replace("(", "%28").Replace(")", "%29").Replace("*", "%2A");
     }
 
     // Arsivdeki isin PDF'ini ac/indir (sunucu ajani her isi C:\Print360\archive'a gzipli kaydeder)
@@ -3430,7 +3471,7 @@ static class Dashboard
                 gz.CopyTo(ms);
             byte[] veri = ms.ToArray();
             ctx.Response.ContentType = "application/pdf";
-            ctx.Response.AddHeader("Content-Disposition", "inline; filename=" + f);
+            ctx.Response.AddHeader("Content-Disposition", IcerikAdi("inline", f));
             ctx.Response.ContentLength64 = veri.Length;
             ctx.Response.OutputStream.Write(veri, 0, veri.Length);
             ctx.Response.Close();
@@ -3670,13 +3711,18 @@ static class Dashboard
     {
         var sent = LoadSent();
         var printed = LoadPrinted();
+        var failed = LoadFailed();
         var costs = LoadCosts();
         var sb = new StringBuilder("Tarih;Kullanici;Makine;Belge;Sayfa;Kagit;BoyutKB;Yazici;Durum;MaliyetTL\r\n");
         foreach (var s in sent)
         {
-            string prn = printed.ContainsKey(s.File) && printed[s.File].Length > 3 ? printed[s.File][3] : "";
+            // Basilamayan is Excel'de "Teslim edildi" gorunuyordu; panel tablosuyla ayni olmali.
+            string[] k;
+            bool ok = printed.TryGetValue(s.File, out k), fail = !ok && failed.TryGetValue(s.File, out k);
+            string prn = k != null && k.Length > 3 ? k[3] : "";
             string durum = s.Status != "OK" ? s.Status
-                         : printed.ContainsKey(s.File) ? "Basildi"
+                         : ok ? "Basildi"
+                         : fail ? (k[4] == "IPTAL" ? "Iptal edildi" : "Basilamadi - " + k[4])
                          : (Kuyruk.DurumMetni(s.Machine, s.File) ?? "Teslim edildi");
             sb.Append(s.Time == DateTime.MinValue ? "" : s.Time.ToString("yyyy-MM-dd HH:mm:ss")).Append(';')
               .Append(CsvAlan(s.User)).Append(';').Append(CsvAlan(s.Machine)).Append(';')
@@ -3729,7 +3775,7 @@ static class Dashboard
               .Append(au == null ? "" : (au.Aktif ? "Aktif" : "DevreDisi")).Append(';')
               .Append(st != null ? st.Count : 0).Append(';')
               .Append(st != null ? st.Sum(s => s.PageN) : 0).Append(';')
-              .Append(st != null ? Math.Round(st.Sum(s => (double)s.KbN) / 1024.0, 1).ToString(CultureInfo.InvariantCulture) : "0").Append(';')
+              .Append(st != null ? Math.Round(st.Sum(s => (double)s.KbN) / 1024.0, 1).ToString(CultureInfo.InvariantCulture).Replace(".", ",") : "0").Append(';')   // "1.5" Turkce Excel'de tarih olur
               .Append(e).Append(';')
               .Append(st != null ? st.Max(s => s.Time).ToString("yyyy-MM-dd HH:mm") : "").Append("\r\n");
         }
@@ -3765,10 +3811,8 @@ static class Dashboard
     static string CsvPeriod(HttpListenerContext ctx)
     {
         var sent = LoadSent().Where(s => s.Status == "OK").ToList();
-        DateTime from = DateTime.Today.AddDays(-29), to = DateTime.Now;
-        DateTime tmp;
-        if (DateTime.TryParse(Q(ctx, "from"), out tmp)) from = tmp;
-        if (DateTime.TryParse(Q(ctx, "to"), out tmp)) to = tmp.Date.AddDays(1).AddSeconds(-1);
+        DateTime from, to;
+        Aralik(Q(ctx, "aralik"), Q(ctx, "from"), Q(ctx, "to"), DateTime.Now, out from, out to);
         var range = sent.Where(s => s.Time >= from && s.Time <= to).ToList();
         var sb = new StringBuilder("Gun;Cikti;Sayfa;Makine;Kullanici\r\n");
         foreach (var g in range.GroupBy(s => s.Time.Date).OrderBy(g => g.Key))

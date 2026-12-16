@@ -849,13 +849,16 @@ static class Panel360
         var adUsers = LoadAdUsers();
         var adPcs = LoadAd();
         var liste = new List<KuralSatir>();
-        foreach (var u in adUsers.Select(x => x.Sam).Union(all.Select(s => s.User), StringComparer.OrdinalIgnoreCase)
+        // Kayitli kurallar da listeye girer: kaydetme tum kurallari silip listeyi yazar, listede
+        // olmayan (AD'ye ulasilamayan, hic yazdirmamis) kisinin engeli sessizce kayboluyordu.
+        Func<string, IEnumerable<string>> kuralAdlari = tip => kurallar.Values.Where(k => k.Tip == tip).Select(k => k.Ad).ToList();
+        foreach (var u in adUsers.Select(x => x.Sam).Union(all.Select(s => s.User), StringComparer.OrdinalIgnoreCase).Union(kuralAdlari("user"), StringComparer.OrdinalIgnoreCase)
                                  .Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x))
         {
             KuralSatir k;
             liste.Add(kurallar.TryGetValue("user|" + u, out k) ? k : new KuralSatir { Tip = "user", Ad = u });
         }
-        foreach (var m in adPcs.Select(x => x.Name).Union(all.Select(s => s.Machine), StringComparer.OrdinalIgnoreCase)
+        foreach (var m in adPcs.Select(x => x.Name).Union(all.Select(s => s.Machine), StringComparer.OrdinalIgnoreCase).Union(kuralAdlari("machine"), StringComparer.OrdinalIgnoreCase)
                                .Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x))
         {
             KuralSatir k;
@@ -1126,7 +1129,7 @@ static class Panel360
 
         var list = Enumerable.Reverse(sent).AsEnumerable();
         if (filtre.Length > 0)
-            list = list.Where(s => (s.User + " " + s.Machine + " " + s.Doc).IndexOf(filtre, StringComparison.OrdinalIgnoreCase) >= 0);
+            list = list.Where(s => Ortak.MetinIcerir(s.User + " " + s.Machine + " " + s.Doc, filtre));
         sp.Children.Add(IsTablosu(list.Take(300), printed));
         return sp;
     }

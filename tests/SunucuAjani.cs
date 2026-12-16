@@ -131,6 +131,23 @@ class SunucuAjaniTest
             Kontrol(Directory.Exists(Kuyruk.Kok) == false || Directory.GetFiles(Kuyruk.Kok, "*", SearchOption.AllDirectories).Length == 0,
                     "kuyruga (bu kullanicinin bilgisayarina) hicbir sey yazilmadi", null);
             Kontrol(File.ReadAllText(Path.Combine(kok, "jobs.csv")).Contains("baska kullanicinin isi (MEHMET)"), "is gecmisine engel olarak islendi", null);
+
+            Console.WriteLine("--- 8. Engel ve kota, kullanici adinin buyuk/kucuk harfinden etkilenmez (SQLite)");
+            Db.Exec("DELETE FROM Rules"); Db.Exec("DELETE FROM Jobs");
+            Db.Exec("INSERT INTO Rules(Tip,Ad,Engel,Kota) VALUES('user','ayse',1,25)");
+            var kural = new object[] { "user", "AYSE", false, 0 };
+            Cagir("LoadRule", kural);
+            Kontrol((bool)kural[2] && (int)kural[3] == 25, "'ayse' kurali 'AYSE' oturumuna uygulandi", kural[2] + " / " + kural[3]);
+            kural = new object[] { "user", "MEHMET", false, 0 };
+            Cagir("LoadRule", kural);
+            Kontrol(!(bool)kural[2] && (int)kural[3] == 0, "baska kullaniciya uygulanmadi", null);
+            string eskiAd = (string)Oku("user");
+            Db.Exec("INSERT INTO Jobs(Tarih,Kullanici,Sayfa,Durum) VALUES(GETDATE(),'ayse',7,'OK')");
+            Db.Exec("INSERT INTO Jobs(Tarih,Kullanici,Sayfa,Durum) VALUES(GETDATE(),'AYSE',5,'OK')");
+            Ayarla("user", "AYSE");
+            int bugunku = (int)Cagir("TodayPages");
+            Ayarla("user", eskiAd);
+            Kontrol(bugunku == 12, "gunluk sayfa toplami iki yazimi da sayar", bugunku.ToString());
         }
         catch (Exception ex) { Kontrol(false, "BEKLENMEYEN ISTISNA", ex.ToString()); }
         finally { try { Directory.Delete(kok, true); } catch { } }

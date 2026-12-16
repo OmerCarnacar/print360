@@ -84,6 +84,16 @@ static class Ortak
         catch { return null; }
     }
 
+    // Arama kutusu: "fis" yazan FİŞ'i, "FILE" yazan file'i bulmali. Yalniz OrdinalIgnoreCase
+    // i/İ ve ı/I eslerini tanimaz; yalniz tr-TR de i/I esini tanimaz. Ikisinden biri yeter.
+    public static bool MetinIcerir(string metin, string aranan)
+    {
+        if (string.IsNullOrEmpty(aranan)) return true;
+        metin = metin ?? "";
+        return metin.IndexOf(aranan, StringComparison.OrdinalIgnoreCase) >= 0
+            || new System.Globalization.CultureInfo("tr-TR").CompareInfo.IndexOf(metin, aranan, System.Globalization.CompareOptions.IgnoreCase) >= 0;
+    }
+
     // ------------------------------------------------------------------
     // CSV ALANI (Excel formul enjeksiyonuna karsi)
     // Belge ve kullanici adlari disaridan gelir. "=", "+", "-", "@" ile
