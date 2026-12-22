@@ -24,6 +24,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 
 static class Kurulum
@@ -199,10 +201,12 @@ static class Kurulum
         SistemKalintilariTemizle(true, httpPort, httpsPort);
 
         // --- 1) Klasorler + izinler ---
-        foreach (var d in new[] { BASE, "spool", "logs", "stats", @"stats\clients", "archive", "queue", "update" })
+        foreach (var d in new[] { BASE, "spool", "logs", "stats", @"stats\clients", "archive", "queue", "update", "data" })
             Directory.CreateDirectory(d == BASE ? BASE : Path.Combine(BASE, d));
-        IzinVer(BASE);
-        Yaz("[1/8] Klasorler hazir: " + BASE);
+        // Surecler EskiSurumuTemizle'de durduruldu: veritabani simdi guvenle tasinir.
+        foreach (var m in VeritabaniniTasi(BASE)) Yaz("  " + m);
+        foreach (var m in SunucuIzinleri(BASE)) Uyari(m);
+        Yaz("[1/8] Klasorler hazir: " + BASE + " (kok salt okunur, veri klasorleri yazilabilir)");
 
         // --- 2) PrintService olay gunlugu (belge adi + sayfa sayisi buradan okunur) ---
         if (Calistir("wevtutil.exe", "sl Microsoft-Windows-PrintService/Operational /e:true") != 0)
@@ -257,6 +261,13 @@ static class Kurulum
         {
             AyarYaz(Path.Combine(BASE, "panel.pwd"), Sha256(panelPwd), Encoding.ASCII);
         }
+        else if (!File.Exists(Path.Combine(BASE, "panel.pwd")) && !(sqlKur && Al(p, "paneladminpwd").Length > 0))
+            Uyari("Panel parolasi TANIMLI DEGIL. Parolasiz panel bu sunucudan acilabilir; RDP ile baglanan HER kullanici "
+                + "da bu sunucudadir ve paneli yonetici olarak acabilir. Kurulumu tekrar calistirip panel erisim sifresini girin.");
+        // mail.ini SMTP parolasi tasir; yalnizca panel (SYSTEM) okur.
+        string mailIniYolu = Path.Combine(BASE, "mail.ini");
+        if (File.Exists(mailIniYolu))
+            Calistir("icacls.exe", "\"" + mailIniYolu + "\" /inheritance:r /grant:r \"*S-1-5-32-544:F\" \"*S-1-5-18:F\" /remove:g \"*S-1-5-32-545\" /C /Q");
 
         // --- 7) Yazicilar (Windows API - PowerShell yok) ---
         // ONEMLI: Windows SERVER'da "Microsoft Print to PDF" ozelligi VARSAYILAN
@@ -358,7 +369,11 @@ static class Kurulum
 
         foreach (var d in new[] { BASE, "jobs", "done", "failed", "logs", "stats" })
             Directory.CreateDirectory(d == BASE ? BASE : Path.Combine(BASE, d));
-        IzinVer(BASE);
+        // Ayni makinede sunucu kuruluysa kok klasoru yeniden herkese yazilabilir YAPILMAZ
+        // (SYSTEM olarak calisan panel oradaki exe'leri calistirir). Istemcinin veri klasorleri acilir.
+        if (File.Exists(Path.Combine(BASE, "Print360.Dashboard.exe")))
+            foreach (var m in SunucuIzinleri(BASE)) Uyari(m);
+        else IzinVer(BASE);
         Yaz("[1/5] Klasorler hazir.");
 
         SurecDurdur("Print360.ClientAgent");
@@ -606,7 +621,7 @@ static class Kurulum
         "kurulum-sunucu.txt", "kurulum-istemci.txt", "hata-ayiklama.txt", "baglanti.ini", "vc-etkin.txt" };
     internal static readonly string[] BilinenKlasorler = {
         "logs", "stats", "archive", "queue", "queue-suresi-dolan", "spool", "update",
-        "jobs", "done", "failed", "vc-outbox", "sumatrapdfcache", "x64", "x86", KALINTI_KLASORU };
+        "jobs", "done", "failed", "vc-outbox", "sumatrapdfcache", "x64", "x86", "data", KALINTI_KLASORU };
     static readonly string[] IkiliUzantilar = {
         ".exe", ".dll", ".pdb", ".config", ".new", ".old", ".bak", ".cmd", ".bat", ".ps1", ".vbs",
         ".xml", ".tmp", ".manifest", ".application" };
@@ -1757,6 +1772,103 @@ static class Kurulum
         // KLASORUN KENDISINE veriliyor (/T yok); alt ogeler kalitimla aliyor.
         Calistir("icacls.exe", "\"" + yol + "\" /grant \"*S-1-5-32-545:(OI)(CI)M\" /C /Q", 60);
     }
+    // ------------------------------------------------------------------
+    // SUNUCU KLASOR IZINLERI
+    // Eskiden C:\Print360'in TAMAMI "Users: Degistir" idi. Panel SYSTEM olarak calisir ve
+    // C:\Print360\Print360.Setup.exe'yi calistirir: RDP ile baglanan herhangi bir kullanici o
+    // dosyayi degistirip SYSTEM yetkisi alabilirdi (Dashboard/ServerAgent exe'leri de ayni).
+    // Simdi: kok ve icindeki ikililer kullanicilara SALT OKUNUR; yalnizca ajanin (kullanici
+    // oturumunda calisir) yazdigi veri klasorleri yazilabilir. Kalitim kesilir: C:\'nin
+    // "Authenticated Users: Degistir" izni de alt klasorlere gecmesin.
+    // ------------------------------------------------------------------
+    internal static readonly string[] SunucuVeriKlasorleri = {
+        "spool", "queue", "archive", "stats", "logs", "data", "jobs", "done", "failed", "vc-outbox", "sumatrapdfcache" };
+    const string SID_USERS = "S-1-5-32-545", SID_AUTH = "S-1-5-11", SID_HERKES = "S-1-1-0", SID_INTERAKTIF = "S-1-5-4";
+    const FileSystemRights YAZMA = FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.WriteAttributes
+        | FileSystemRights.WriteExtendedAttributes | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles
+        | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
+
+    static bool SiradanKullanici(string sid) { return sid == SID_USERS || sid == SID_AUTH || sid == SID_HERKES || sid == SID_INTERAKTIF; }
+
+    // Siradan kullanicilar bu ogeye yazabiliyor mu? (kalitimla gelenler dahil)
+    internal static bool KullaniciYazabilir(FileSystemSecurity acl)
+    {
+        foreach (FileSystemAccessRule r in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            if (r.AccessControlType == AccessControlType.Allow && SiradanKullanici(r.IdentityReference.Value)
+                && (r.PropagationFlags & PropagationFlags.InheritOnly) == 0 && (r.FileSystemRights & YAZMA) != 0)
+                return true;
+        return false;
+    }
+
+    // Donus: sorun metinleri (bos = her sey yerinde). Zaten dogruysa izinler YENIDEN yazilmaz:
+    // her yazim arsiv agacinin tamamina yayilir ve buyuk kurulumlarda dakikalar surer.
+    internal static List<string> SunucuIzinleri(string kok)
+    {
+        var sorun = new List<string>();
+        try
+        {
+            var acl = Directory.GetAccessControl(kok);
+            if (!acl.AreAccessRulesProtected || KullaniciYazabilir(acl))
+            {
+                Calistir("icacls.exe", "\"" + kok + "\" /grant:r \"*S-1-5-32-544:(OI)(CI)F\" \"*S-1-5-18:(OI)(CI)F\" \"*" + SID_USERS + ":(OI)(CI)RX\" /C /Q", 600);
+                Calistir("icacls.exe", "\"" + kok + "\" /inheritance:r /C /Q", 600);
+                Calistir("icacls.exe", "\"" + kok + "\" /remove:g \"*" + SID_AUTH + "\" \"*" + SID_HERKES + "\" \"*" + SID_INTERAKTIF + "\" /C /Q", 600);
+            }
+            foreach (var ad in SunucuVeriKlasorleri)
+            {
+                string d = Path.Combine(kok, ad);
+                if (!Directory.Exists(d)) continue;
+                if (!KullaniciYazabilir(Directory.GetAccessControl(d)))
+                    Calistir("icacls.exe", "\"" + d + "\" /grant \"*" + SID_USERS + ":(OI)(CI)M\" /C /Q", 600);
+                if (!KullaniciYazabilir(Directory.GetAccessControl(d)))
+                    sorun.Add("Veri klasoru kullanicilara yazilabilir yapilamadi: " + d + " (ajan isleri kaydedemeyebilir)");
+            }
+            if (KullaniciYazabilir(Directory.GetAccessControl(kok)))
+                sorun.Add("Kok klasor hala kullanicilara yazilabilir: " + kok + " (icacls basarisiz)");
+            foreach (var alt in new[] { "", "x64", "x86", "update" })
+            foreach (var desen in new[] { "*.exe", "*.dll", "*.sig" })
+            foreach (var f in Directory.Exists(Path.Combine(kok, alt)) ? Directory.GetFiles(Path.Combine(kok, alt), desen) : new string[0])
+                if (KullaniciYazabilir(File.GetAccessControl(f)))
+                {
+                    // Eski bir kurulumdan acik izinle kalmis olabilir: kalitima dondur.
+                    Calistir("icacls.exe", "\"" + f + "\" /reset /C /Q");
+                    if (KullaniciYazabilir(File.GetAccessControl(f))) sorun.Add("Dosya kullanicilara yazilabilir: " + f);
+                }
+        }
+        catch (Exception ex) { sorun.Add("Klasor izinleri denetlenemedi: " + ex.Message); }
+        return sorun;
+    }
+
+    // Eski surum veritabanini kokten data\ klasorune tasir (surecler durmus olmali).
+    internal static List<string> VeritabaniniTasi(string kok)
+    {
+        var m = new List<string>();
+        string eski = Path.Combine(kok, "print360.db"), yeniKlasor = Path.Combine(kok, "data"), yeni = Path.Combine(yeniKlasor, "print360.db");
+        if (!File.Exists(eski)) return m;
+        if (File.Exists(yeni)) { m.Add("UYARI: hem " + eski + " hem " + yeni + " var; data\\ altindaki kullaniliyor, eski dosyaya dokunulmadi."); return m; }
+        try
+        {
+            Directory.CreateDirectory(yeniKlasor);
+            // Once yan dosyalar (WAL'de yazilmamis kayitlar olabilir), en son ana dosya: ana dosya
+            // tasinamazsa yan dosyalar geri alinir ve her sey eski yerinde kalir.
+            var tasinan = new List<string>();
+            try
+            {
+                foreach (var ek in new[] { "-wal", "-shm", "-journal" })
+                    if (File.Exists(eski + ek)) { File.Move(eski + ek, yeni + ek); tasinan.Add(ek); }
+                File.Move(eski, yeni);
+            }
+            catch
+            {
+                foreach (var ek in tasinan) try { File.Move(yeni + ek, eski + ek); } catch { }
+                throw;
+            }
+            m.Add("Veritabani tasindi: " + eski + " -> " + yeni);
+        }
+        catch (Exception ex) { m.Add("UYARI: veritabani tasinamadi, eski yerinde kullaniliyor (" + ex.Message + ")"); }
+        return m;
+    }
+
     static void SadeceYoneticiOkunur(string dosya)
     {
         Calistir("icacls.exe", "\"" + dosya + "\" /inheritance:r /grant \"*S-1-5-32-544:F\" \"*S-1-5-18:F\" \"*S-1-5-32-545:R\" /C /Q");

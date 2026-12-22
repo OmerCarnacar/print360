@@ -685,6 +685,14 @@ partial class UzmanTest
                 && (string)Cagir(typeof(Dashboard), "IcerikAdi", "inline", "a~Şube; 1.pdf") == "inline; filename=\"a~_ube; 1.pdf\"; filename*=UTF-8''a~%C5%9Eube%3B%201.pdf",
                 "PDF adi bosluk / ';' / Turkce harfte bozulmaz", null);
 
+        string vk = Path.Combine(kok, "vt-yol");
+        Directory.CreateDirectory(vk);
+        Kontrol(Db.SqliteYolu(vk) == Path.Combine(vk, "data\\print360.db"), "yeni kurulumda veritabani data\\ altinda", null);
+        File.WriteAllText(Path.Combine(vk, "print360.db"), "");
+        Kontrol(Db.SqliteYolu(vk) == Path.Combine(vk, "print360.db"), "tasinmamis eski veritabani yerinde kullanilir", null);
+        Directory.CreateDirectory(Path.Combine(vk, "data")); File.WriteAllText(Path.Combine(vk, "data\\print360.db"), "");
+        Kontrol(Db.SqliteYolu(vk) == Path.Combine(vk, "data\\print360.db"), "tasinmissa data\\ altindaki kullanilir", null);
+
         var rz = typeof(Dashboard).GetMethod("RaporZamani", OZEL);
         Func<string, string, string, bool> Vakit = (saat, son, simdi) => rz != null && (bool)rz.Invoke(null, new object[] { saat, son, DateTime.Parse(simdi) });
         Kontrol(Vakit("8:00", "2026-12-15", "2026-12-16 08:00:10") && Vakit("08:00", "2026-12-15", "2026-12-16 08:00:10"), "rapor saati '8:00' da kabul edilir (rapor hic gitmiyordu)", null);

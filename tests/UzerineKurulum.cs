@@ -13,6 +13,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
+using System.Security.AccessControl;
 
 class UzerineKurulumTest
 {
@@ -30,6 +32,68 @@ class UzerineKurulumTest
         Directory.CreateDirectory(Path.GetDirectoryName(tam));
         File.WriteAllText(tam, icerik);
     }
+    static void Process(string exe, string args)
+    {
+        var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true });
+        p.StandardOutput.ReadToEnd(); p.WaitForExit();
+    }
+    static object K(string ad, params object[] a)
+    {
+        return typeof(Kurulum).GetMethod(ad, BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, a);
+    }
+    static bool Yazilir(string yol)
+    {
+        FileSystemSecurity acl = Directory.Exists(yol) ? (FileSystemSecurity)Directory.GetAccessControl(yol) : File.GetAccessControl(yol);
+        return (bool)K("KullaniciYazabilir", acl);
+    }
+
+    // C:\Print360 tamamen "Users: Degistir" idi: RDP kullanicisi SYSTEM'in calistirdigi
+    // Print360.Setup.exe'yi degistirip SYSTEM yetkisi alabilirdi.
+    static void KlasorIzinleri(string k)
+    {
+        Console.WriteLine("--- Sunucu klasor izinleri: kok salt okunur, veri klasorleri yazilabilir");
+        Yaz(k, "Print360.Setup.exe"); Yaz(k, "Print360.Dashboard.exe"); Yaz(k, "x64\\SQLite.Interop.dll");
+        Yaz(k, "update\\Print360.ClientAgent.exe"); Yaz(k, "update\\Print360.ClientAgent.exe.sig");
+        foreach (var d in new[] { "spool", "queue", "archive", "stats", "logs", "data" }) Directory.CreateDirectory(Path.Combine(k, d));
+        // eski kurulumun biraktigi durum: kok herkese yazilabilir, bir exe'de de acik izin var
+        Process("icacls.exe", "\"" + k + "\" /grant \"*S-1-5-32-545:(OI)(CI)M\" /C /Q");
+        Process("icacls.exe", "\"" + Path.Combine(k, "Print360.Dashboard.exe") + "\" /grant \"*S-1-5-32-545:M\" /C /Q");
+        Kontrol(Yazilir(k) && Yazilir(Path.Combine(k, "Print360.Setup.exe")), "baslangic: eski kurulum gibi herkes yazabiliyor", null);
+
+        var sorun = (List<string>)K("SunucuIzinleri", k);
+        Kontrol(sorun.Count == 0, "izinler sorunsuz uygulandi", string.Join(" | ", sorun.ToArray()));
+        Kontrol(!Yazilir(k), "kok klasore kullanicilar YAZAMAZ", null);
+        Kontrol(!Yazilir(Path.Combine(k, "Print360.Setup.exe")) && !Yazilir(Path.Combine(k, "Print360.Dashboard.exe")),
+                "SYSTEM'in calistirdigi exe'ler kullanicilara salt okunur (acik izinli olan da)", null);
+        Kontrol(!Yazilir(Path.Combine(k, "x64\\SQLite.Interop.dll")) && !Yazilir(Path.Combine(k, "update\\Print360.ClientAgent.exe")),
+                "yerel DLL ve dagitilan istemci de salt okunur", null);
+        bool hepsi = true;
+        foreach (var d in new[] { "spool", "queue", "archive", "stats", "logs", "data" }) hepsi &= Yazilir(Path.Combine(k, d));
+        Kontrol(hepsi, "ajanin yazdigi veri klasorleri yazilabilir (spool, queue, archive, stats, logs, data)", null);
+        Kontrol(Directory.GetAccessControl(k).AreAccessRulesProtected, "C:\\ kalitimi kesildi (Authenticated Users: Degistir gecmez)", null);
+        sorun = (List<string>)K("SunucuIzinleri", k);
+        Kontrol(sorun.Count == 0 && !Yazilir(k), "ikinci kurulumda da ayni sonuc", null);
+    }
+
+    static void VeritabaniTasima(string k)
+    {
+        Console.WriteLine("--- Veritabani data\\ klasorune tasinir");
+        Yaz(k, "print360.db", "ANA"); Yaz(k, "print360.db-wal", "WAL");
+        var m = (List<string>)K("VeritabaniniTasi", k);
+        Kontrol(!Var(k, "print360.db") && File.ReadAllText(Path.Combine(k, "data\\print360.db")) == "ANA"
+                && File.ReadAllText(Path.Combine(k, "data\\print360.db-wal")) == "WAL", "ana dosya ve WAL birlikte tasindi", string.Join(" | ", m.ToArray()));
+        Yaz(k, "print360.db", "ESKI");
+        K("VeritabaniniTasi", k);
+        Kontrol(File.ReadAllText(Path.Combine(k, "print360.db")) == "ESKI" && File.ReadAllText(Path.Combine(k, "data\\print360.db")) == "ANA",
+                "ikisi de varsa hicbirinin uzerine yazilmaz", null);
+        string k2 = Path.Combine(k, "kilitli");
+        Yaz(k2, "print360.db", "ANA"); Yaz(k2, "print360.db-wal", "WAL");
+        using (new FileStream(Path.Combine(k2, "print360.db"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            m = (List<string>)K("VeritabaniniTasi", k2);
+        Kontrol(Var(k2, "print360.db") && Var(k2, "print360.db-wal") && !Var(k2, "data\\print360.db") && !Var(k2, "data\\print360.db-wal"),
+                "ana dosya kilitliyse hicbir sey tasinmaz (WAL geri alinir)", string.Join(" | ", m.ToArray()));
+    }
+
     static bool Var(string kok, string yol) { return File.Exists(Path.Combine(kok, yol)) || Directory.Exists(Path.Combine(kok, yol)); }
 
     static int Main()
@@ -42,8 +106,15 @@ class UzerineKurulumTest
             BekleyenIsler(Path.Combine(kok, "rapor"));
             SistemOgeleri();
             KokundenTemizlik(Path.Combine(kok, "temizlik"));
+            KlasorIzinleri(Path.Combine(kok, "izin"));
+            VeritabaniTasima(Path.Combine(kok, "vt"));
         }
-        finally { try { Directory.Delete(kok, true); } catch { } }
+        finally
+        {
+            // Kilitli test klasoru: sahibi olarak izinleri sifirla, sonra sil
+            try { Process("icacls.exe", "\"" + kok + "\" /reset /T /C /Q"); } catch { }
+            try { Directory.Delete(kok, true); } catch { }
+        }
         Console.WriteLine();
         Console.WriteLine("Sonuc: " + gecti + "/" + toplam);
         return gecti == toplam ? 0 : 1;

@@ -10,6 +10,25 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
 
 ---
 
+## [Yayınlanmamış]
+
+### Güvenlik
+- **RDP kullanıcısı sunucuda SYSTEM yetkisi alabiliyordu.** Kurulum `C:\Print360` klasörünün
+  tamamını "Users: Değiştir" yapıyordu. Panel SYSTEM olarak çalışır ve oradaki
+  `Print360.Setup.exe`'yi çalıştırır; sıradan bir kullanıcı bu dosyayı (ya da panel/ajan
+  exe'lerini) değiştirip SYSTEM yetkisi alabilirdi. Sunucu kurulumu artık kök klasörü ve
+  içindeki programları kullanıcılara **salt okunur** yapar; yalnızca yazdırma ajanının yazdığı
+  veri klasörleri (spool, queue, archive, stats, logs, data) yazılabilir kalır. `C:\` kökünden
+  gelen "Authenticated Users: Değiştir" izni de artık alt klasörlere geçmez.
+- SQLite veritabanı `C:\Print360\data\print360.db` konumuna taşındı (kurulum mevcut dosyayı
+  kendisi taşır; taşınamazsa eski yerinde kullanılmaya devam eder).
+- `mail.ini` (SMTP parolası) artık yalnızca yöneticiler ve panel tarafından okunabilir.
+- **Panel erişim şifresi kurulumda zorunlu.** Parolasız panel "yalnızca sunucudan" açılıyordu,
+  ama RDP ile bağlanan her kullanıcı zaten sunucudadır. Daha önce tanımlanmışsa alan boş
+  bırakılabilir. Şifrelerde çift tırnak (`"`) artık reddedilir (kurulum parametrelerini bozuyordu).
+
+---
+
 ## [2026.12.16.0841]
 
 ### Eklendi

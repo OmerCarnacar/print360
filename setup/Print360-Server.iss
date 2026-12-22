@@ -138,12 +138,45 @@ begin
 
   PanelPage := CreateInputQueryPage(SqlPage.ID,
     'Yönetim Paneli', 'Panel erişim bilgileri',
-    'Panel yöneticisi veritabanında oluşturulur. Panel erişim şifresi paneli korur. ' +
-    'Boş bırakırsanız panel parolasız kalır ve GÜVENLİK GEREĞİ yalnızca sunucunun ' +
-    'kendisinden açılabilir; ağdaki diğer bilgisayarlardan erişim reddedilir.');
+    'Panel yöneticisi veritabanında oluşturulur. Panel erişim şifresi ZORUNLUDUR: parolasız ' +
+    'panel bu sunucudan açılabilir ve RDP ile bağlanan her kullanıcı da bu sunucudadır. ' +
+    'Daha önce tanımladıysanız boş bırakabilirsiniz (mevcut şifre korunur).');
   PanelPage.Add('Panel yönetici kullanıcı adı (boş = admin):', False);
   PanelPage.Add('Panel yönetici şifresi:', True);
-  PanelPage.Add('Panel erişim şifresi (boş bırakılırsa panel yalnızca sunucudan açılır):', True);
+  PanelPage.Add('Panel erişim şifresi (zorunlu; tanımlıysa boş = mevcut korunur):', True);
+end;
+
+{ Panel erisim sifresi zorunlu. Sifreler komut satiriyla tirnak icinde gecer: '"' iceren
+  sifre parametreleri bozar (sonraki parametreler kayar), o yuzden reddedilir. }
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  i: Integer;
+begin
+  Result := True;
+  if CurPageID = SqlPage.ID then
+    if Pos('"', SqlPage.Values[2]) > 0 then
+    begin
+      MsgBox('SQL şifresi çift tırnak (") içeremez.', mbError, MB_OK);
+      Result := False;
+    end;
+  if CurPageID = PanelPage.ID then
+  begin
+    for i := 0 to 2 do
+      if Pos('"', PanelPage.Values[i]) > 0 then
+      begin
+        MsgBox('Panel bilgileri çift tırnak (") içeremez.', mbError, MB_OK);
+        Result := False;
+        Exit;
+      end;
+    if (Trim(PanelPage.Values[2]) = '') and (not FileExists('C:\Print360\panel.pwd'))
+       and not (SqlSecPage.Values[0] and (PanelPage.Values[1] <> '')) then
+    begin
+      MsgBox('Panel erişim şifresi zorunludur.' + #13#10#13#10 +
+             'Parolasız panel bu sunucudan açılabilir; RDP ile bağlanan her kullanıcı da bu ' +
+             'sunucudadır ve paneli yönetici olarak açabilir.', mbError, MB_OK);
+      Result := False;
+    end;
+  end;
 end;
 
 { MSSQL secili degilse SQL bilgileri sayfasini atla }

@@ -76,7 +76,7 @@ static class Db
     // ============================================================
     //  IKI MOTORLU VERI KATMANI
     //    MsSql  : db.ini'deki MSSQL sunucusuna baglanilabiliyorsa
-    //    Sqlite : MSSQL yoksa  ->  C:\Print360\print360.db  (KURULUM GEREKMEZ)
+    //    Sqlite : MSSQL yoksa  ->  C:\Print360\data\print360.db  (KURULUM GEREKMEZ)
     //  Cagiran kodun tamami T-SQL yazar; SQLite'a giderken CevirSqlite()
     //  ile lehce farklari (TOP, GETDATE, ISNULL, IF EXISTS...) cevrilir.
     //  Ikisi de yoksa CSV/dosya deposu devreye girer (mevcut davranis).
@@ -85,7 +85,16 @@ static class Db
     static DbMotor _motor = DbMotor.Yok;
     static bool _motorBelirlendi;
     static readonly object _mKilit = new object();
-    public static string SqliteDosya = @"C:\Print360\print360.db";   // testler gecici dosyaya yonlendirir
+    // Veritabani data\ alt klasorundedir: kullanici oturumundaki ajanlar buraya yazar, kok klasor ise
+    // (calistirilabilir dosyalar) kullanicilara salt okunurdur. Kurulum eski kok dosyasini tasir;
+    // tasinamadiysa eski yer kullanilmaya devam eder (tum surecler ayni dosyayi gorsun).
+    public static string SqliteDosya = SqliteYolu(@"C:\Print360");   // testler gecici dosyaya yonlendirir
+
+    public static string SqliteYolu(string kok)
+    {
+        string yeni = Path.Combine(kok, @"data\print360.db"), eski = Path.Combine(kok, "print360.db");
+        return !File.Exists(yeni) && File.Exists(eski) ? eski : yeni;
+    }
 
     public static DbMotor Motor { get { MotorBelirle(false); MssqlYenidenDene(); return _motor; } }
 
