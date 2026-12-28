@@ -10,7 +10,7 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
 
 ---
 
-## [Yayınlanmamış]
+## [2026.12.28.0841]
 
 ### Güvenlik
 - **RDP kullanıcısı sunucuda SYSTEM yetkisi alabiliyordu.** Kurulum `C:\Print360` klasörünün
@@ -28,10 +28,6 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
   bırakılabilir. Şifrelerde çift tırnak (`"`) artık reddedilir (kurulum parametrelerini bozuyordu).
 
 ### Düzeltmeler
-- **Masaüstü panelinde yetki kuralları kaydedilemiyordu.** Kayıt önce kök klasördeki `rules.csv`
-  dosyasına yazıyordu; kök klasör artık kullanıcılara salt okunur olduğundan bu hata veriyor ve
-  kurallar veritabanına da hiç yazılmıyordu. Kurallar artık önce veritabanına yazılır; dosya
-  yazılamazsa kayıt yine tamamlanır.
 - **Başka kullanıcının yazıcısına gönderilen ve yazıcı seçiminde iptal edilen işler panelde
   görünmüyordu.** Yalnızca CSV'ye yazılıyordu; panel geçmişi veritabanından okur.
 - **`;` içeren SQL parolası bağlantıyı bozuyordu.** Sistem MSSQL'e bağlanamayıp sessizce SQLite'a
