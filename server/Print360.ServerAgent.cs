@@ -315,19 +315,27 @@ static class ServerAgent
         try
         {
             if (!File.Exists(rulesCsv)) return;
-            foreach (var line in File.ReadAllLines(rulesCsv))
-            {
-                var p = line.Replace("\"", "").Split(',');
-                if (p.Length >= 3 && p[0].Equals(tip, StringComparison.OrdinalIgnoreCase)
-                    && p[1].Equals(ad, StringComparison.OrdinalIgnoreCase))
-                {
-                    engel = p[2] == "1";
-                    if (p.Length >= 4) int.TryParse(p[3], out kota);
-                    return;
-                }
-            }
+            CsvKurali(File.ReadAllLines(rulesCsv), tip, ad, out engel, out kota);
         }
         catch { }
+    }
+
+    // Panel adi tirnak icinde ve CSV kacisiyla yazar: virgul iceren ad ("Muhasebe, Sube") eskiden
+    // Split(',') ile bolunup HIC eslesmiyordu. Kurallar SQL'deki gibi birlestirilir.
+    static void CsvKurali(string[] satirlar, string tip, string ad, out bool engel, out int kota)
+    {
+        engel = false; kota = 0;
+        {
+            foreach (var line in satirlar)
+            {
+                var p = SplitCsv(line);
+                if (p.Length < 3 || !p[0].Trim().Equals(tip, StringComparison.OrdinalIgnoreCase)
+                    || !p[1].Equals(ad, StringComparison.OrdinalIgnoreCase)) continue;
+                engel = engel || p[2].Trim() == "1";
+                int k;
+                if (p.Length >= 4 && int.TryParse(p[3].Trim(), out k) && k > 0 && (kota == 0 || k < kota)) kota = k;
+            }
+        }
     }
 
     // Kullanicinin bugunku sayfa toplami (kota denetimi icin) - once SQL, sonra CSV
@@ -407,6 +415,8 @@ static class ServerAgent
         }
         AppendCsv(jobsCsv, new[] { DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), user, clientName, doc, "", "", "", "",
                                    "ENGEL: baska kullanicinin isi (" + sahip + ")" });
+        // Panel gecmisi veritabanindan okur: yalnizca CSV'ye yazilan kayit Isler sayfasinda gorunmuyordu.
+        IsKaydiYaz(doc, 0, "", "", 0, "ENGEL: baska kullanicinin isi (" + sahip + ")");
         Log("UYARI: " + m);
         Db.Alert("Yanlis yazici", m);
     }
@@ -815,6 +825,7 @@ static class ServerAgent
                 if (!SpoolSil(spoolFile)) gonderilmisSpool = SpoolImzasi(spoolFile);
                 AppendCsv(jobsCsv, new[] { DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                     user, clientName, "", "0", name, "", "", "IPTAL: yazici secilmedi" });
+                IsKaydiYaz(ilkDoc, 0, name, "", 0, "IPTAL: yazici secilmedi");
                 Log("SEC: kullanici yazici secmedi, is iptal edildi.");
                 return;
             }
@@ -1254,6 +1265,12 @@ static class ServerAgent
     }
 
     static string Sanitize(string s) { return Kuyruk.Sanitize(s); }   // tek kural: klasor adlari uyussun
+
+    static void IsKaydiYaz(string belge, int sayfa, string dosya, string kagit, int kb, string durum)
+    {
+        Db.Exec("INSERT INTO Jobs(Tarih,Kullanici,Makine,Belge,Sayfa,Dosya,Kagit,KB,Durum) VALUES(GETDATE(),@u,@m,@b,@s,@f,@k,@kb,@d)",
+            "@u", user, "@m", clientName, "@b", belge ?? "", "@s", sayfa, "@f", dosya ?? "", "@k", kagit ?? "", "@kb", kb, "@d", durum);
+    }
 
     static void AppendCsv(string path, string[] fields)
     {

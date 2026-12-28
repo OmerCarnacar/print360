@@ -1668,7 +1668,9 @@ static class Kurulum
     // ============================================================
     static void SqlHazirla(string srv, string usr, string pwd, string adminU, string adminP)
     {
-        string cs = "Server=" + srv + ";Database=master;User ID=" + usr + ";Password=" + pwd + ";Connect Timeout=10";
+        // Kacislanarak: ";" iceren parola baglanti dizesini bozmasin
+        string cs = new System.Data.SqlClient.SqlConnectionStringBuilder { DataSource = srv, InitialCatalog = "master",
+            UserID = usr, Password = pwd, ConnectTimeout = 10 }.ConnectionString;
         using (var cn = new System.Data.SqlClient.SqlConnection(cs))
         {
             cn.Open();
@@ -1676,7 +1678,7 @@ static class Kurulum
             { cmd.CommandText = "IF DB_ID('Print360') IS NULL CREATE DATABASE Print360"; cmd.ExecuteNonQuery(); }
         }
         if (adminP.Length == 0) return;
-        string cs2 = "Server=" + srv + ";Database=Print360;User ID=" + usr + ";Password=" + pwd + ";Connect Timeout=10";
+        string cs2 = new System.Data.SqlClient.SqlConnectionStringBuilder(cs) { InitialCatalog = "Print360" }.ConnectionString;
         using (var cn = new System.Data.SqlClient.SqlConnection(cs2))
         {
             cn.Open();

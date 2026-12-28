@@ -885,18 +885,26 @@ static class Panel360
             foreach (var k in liste.Where(x => x.Engelli || x.GunlukSayfaKotasi > 0))
                 sb.Append("\"").Append(k.Tip).Append("\",\"").Append(k.Ad.Replace("\"", "\"\""))
                   .Append("\",\"").Append(k.Engelli ? "1" : "0").Append("\",\"").Append(k.GunlukSayfaKotasi).Append("\"\r\n");
-            try
-            {
-                File.WriteAllText(@"C:\Print360\rules.csv", sb.ToString());
-                // SQL'e de yaz (ajanin birincil kaynagi)
-                if (Db.Exec("DELETE FROM Rules"))
-                    foreach (var k in liste.Where(x => x.Engelli || x.GunlukSayfaKotasi > 0))
-                        Db.Exec("INSERT INTO Rules(Tip,Ad,Engel,Kota) VALUES(@t,@a,@e,@k)",
-                            "@t", k.Tip, "@a", k.Ad, "@e", k.Engelli ? 1 : 0, "@k", k.GunlukSayfaKotasi);
-                MessageBox.Show("Yetki kuralları kaydedildi" + (Db.Err == null ? " (SQL + dosya)." : " (yalnız dosya; SQL: " + Db.Err + ")"),
+            // ONCE veritabani (ajanin birincil kaynagi), sonra yedek dosya. Kok klasor kullanicilara
+            // salt okunur: panel yonetici onayi olmadan (UAC) acildiysa rules.csv yazilamaz. Eskiden
+            // dosya ONCE yaziliyordu; hata verince kurallar veritabanina da HIC yazilmiyordu.
+            bool sqlTamam = Db.Exec("DELETE FROM Rules");
+            if (sqlTamam)
+                foreach (var k in liste.Where(x => x.Engelli || x.GunlukSayfaKotasi > 0))
+                    sqlTamam &= Db.Exec("INSERT INTO Rules(Tip,Ad,Engel,Kota) VALUES(@t,@a,@e,@k)",
+                        "@t", k.Tip, "@a", k.Ad, "@e", k.Engelli ? 1 : 0, "@k", k.GunlukSayfaKotasi);
+            string sqlHata = sqlTamam ? null : Db.Err, dosyaHata = null;
+            try { File.WriteAllText(@"C:\Print360\rules.csv", sb.ToString()); }
+            catch (Exception ex) { dosyaHata = ex.Message; }
+            if (sqlTamam)
+                MessageBox.Show("Yetki kuralları kaydedildi" + (dosyaHata == null ? " (veritabanı + dosya)." : " (veritabanı)."),
                     "Print360", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex) { MessageBox.Show("Kaydedilemedi: " + ex.Message, "Print360", MessageBoxButton.OK, MessageBoxImage.Error); }
+            else if (dosyaHata == null)
+                MessageBox.Show("Yetki kuralları yalnız dosyaya kaydedildi (veritabanı: " + sqlHata + ").",
+                    "Print360", MessageBoxButton.OK, MessageBoxImage.Warning);
+            else
+                MessageBox.Show("Kaydedilemedi.\n\nVeritabanı: " + sqlHata + "\nDosya: " + dosyaHata
+                    + "\n\nPaneli \"Yönetici olarak çalıştır\" ile açıp tekrar deneyin.", "Print360", MessageBoxButton.OK, MessageBoxImage.Error);
         };
         sp.Children.Add(kaydet);
         return sp;

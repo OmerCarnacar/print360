@@ -69,8 +69,20 @@ static class Db
         // parola politikasi aciksa 'sa' hesabini KILITLEYEBILIYORDU. Bos parolayla
         // 'sa' zaten gecerli bir yapilandirma degildir.
         _mssqlIstendi = server.Length > 0 && pwd.Length > 0;
-        cs = "Server=" + server + ";Database=" + db + ";User ID=" + user + ";Password=" + pwd + ";Connect Timeout=4";
+        cs = BaglantiDizesi(server, db, user, pwd, 4);
         return cs;
+    }
+
+    // Degerler KACISLANARAK birlestirilir: ";" iceren parola (ornek "Ab;12") eskiden dizeyi
+    // bolup baglantiyi bozuyordu; sistem MSSQL yerine sessizce SQLite'a dusuyordu.
+    internal static string BaglantiDizesi(string server, string db, string user, string pwd, int zamanAsimi)
+    {
+        try
+        {
+            return new SqlConnectionStringBuilder { DataSource = server, InitialCatalog = db, UserID = user,
+                                                    Password = pwd, ConnectTimeout = zamanAsimi }.ConnectionString;
+        }
+        catch { return "Server=" + server + ";Database=" + db + ";Connect Timeout=" + zamanAsimi; }
     }
 
     // ============================================================
@@ -546,8 +558,7 @@ IF OBJECT_ID('dbo.JobQueue','U') IS NULL CREATE TABLE dbo.JobQueue(
         try
         {
             // 1) master'a baglan ve veritabanini olustur (yoksa)
-            string master = "Server=" + server + ";Database=master;User ID=" + kullanici
-                          + ";Password=" + sifre + ";Connect Timeout=8";
+            string master = BaglantiDizesi(server, "master", kullanici, sifre, 8);
             using (var c = new SqlConnection(master))
             {
                 c.Open();

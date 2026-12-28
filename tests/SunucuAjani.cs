@@ -131,6 +131,8 @@ class SunucuAjaniTest
             Kontrol(Directory.Exists(Kuyruk.Kok) == false || Directory.GetFiles(Kuyruk.Kok, "*", SearchOption.AllDirectories).Length == 0,
                     "kuyruga (bu kullanicinin bilgisayarina) hicbir sey yazilmadi", null);
             Kontrol(File.ReadAllText(Path.Combine(kok, "jobs.csv")).Contains("baska kullanicinin isi (MEHMET)"), "is gecmisine engel olarak islendi", null);
+            object say = Db.Scalar("SELECT COUNT(*) FROM Jobs WHERE Durum LIKE 'ENGEL: baska kullanicinin isi%'");
+            Kontrol(say != null && Convert.ToInt32(say) == 1, "engel VERITABANINA da yazildi (panel gecmisi oradan okur)", Convert.ToString(say));
 
             Console.WriteLine("--- 8. Engel ve kota, kullanici adinin buyuk/kucuk harfinden etkilenmez (SQLite)");
             Db.Exec("DELETE FROM Rules"); Db.Exec("DELETE FROM Jobs");
@@ -148,6 +150,16 @@ class SunucuAjaniTest
             int bugunku = (int)Cagir("TodayPages");
             Ayarla("user", eskiAd);
             Kontrol(bugunku == 12, "gunluk sayfa toplami iki yazimi da sayar", bugunku.ToString());
+
+            Console.WriteLine("--- 9. rules.csv yedegi: virgullu ad, birden fazla kural");
+            string[] csv = { "\"user\",\"Muhasebe, Sube\",\"1\",\"0\"", "\"user\",\"ayse\",\"0\",\"40\"", "\"user\",\"AYSE\",\"0\",\"15\"",
+                             "\"machine\",\"ayse\",\"1\",\"0\"" };
+            kural = new object[] { csv, "user", "muhasebe, sube", false, 0 };
+            Cagir("CsvKurali", kural);
+            Kontrol((bool)kural[3], "virgul iceren addaki engel uygulandi", null);
+            kural = new object[] { csv, "user", "Ayse", false, 0 };
+            Cagir("CsvKurali", kural);
+            Kontrol(!(bool)kural[3] && (int)kural[4] == 15, "ayni kisinin iki kuralinda en kucuk kota; makine kurali kullaniciya karismaz", kural[3] + " / " + kural[4]);
         }
         catch (Exception ex) { Kontrol(false, "BEKLENMEYEN ISTISNA", ex.ToString()); }
         finally { try { Directory.Delete(kok, true); } catch { } }

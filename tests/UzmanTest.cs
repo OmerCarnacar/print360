@@ -685,6 +685,12 @@ partial class UzmanTest
                 && (string)Cagir(typeof(Dashboard), "IcerikAdi", "inline", "a~Şube; 1.pdf") == "inline; filename=\"a~_ube; 1.pdf\"; filename*=UTF-8''a~%C5%9Eube%3B%201.pdf",
                 "PDF adi bosluk / ';' / Turkce harfte bozulmaz", null);
 
+        foreach (var pw in new[] { "Ab;12", "x=y;Server=kotu", "'tek\"cift'" })
+        {
+            var b = new System.Data.SqlClient.SqlConnectionStringBuilder(Db.BaglantiDizesi("SRV", "Print360", "sa", pw, 4));
+            Kontrol(b.Password == pw && b.DataSource == "SRV" && b.InitialCatalog == "Print360",
+                    "ozel karakterli SQL parolasi baglanti dizesini bozmaz: " + pw, b.ConnectionString);
+        }
         string vk = Path.Combine(kok, "vt-yol");
         Directory.CreateDirectory(vk);
         Kontrol(Db.SqliteYolu(vk) == Path.Combine(vk, "data\\print360.db"), "yeni kurulumda veritabani data\\ altinda", null);

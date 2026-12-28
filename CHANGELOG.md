@@ -27,6 +27,21 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
   ama RDP ile bağlanan her kullanıcı zaten sunucudadır. Daha önce tanımlanmışsa alan boş
   bırakılabilir. Şifrelerde çift tırnak (`"`) artık reddedilir (kurulum parametrelerini bozuyordu).
 
+### Düzeltmeler
+- **Masaüstü panelinde yetki kuralları kaydedilemiyordu.** Kayıt önce kök klasördeki `rules.csv`
+  dosyasına yazıyordu; kök klasör artık kullanıcılara salt okunur olduğundan bu hata veriyor ve
+  kurallar veritabanına da hiç yazılmıyordu. Kurallar artık önce veritabanına yazılır; dosya
+  yazılamazsa kayıt yine tamamlanır.
+- **Başka kullanıcının yazıcısına gönderilen ve yazıcı seçiminde iptal edilen işler panelde
+  görünmüyordu.** Yalnızca CSV'ye yazılıyordu; panel geçmişi veritabanından okur.
+- **`;` içeren SQL parolası bağlantıyı bozuyordu.** Sistem MSSQL'e bağlanamayıp sessizce SQLite'a
+  düşüyordu. Bağlantı bilgileri artık kaçışlanarak birleştirilir.
+- **İstemci ajanının arayüzü yanlış iş parçacığı modunda çalışıyordu** (`[STAThread]` yanlış
+  fonksiyondaydı). Pano işlemleri hata veriyordu; örneğin tarayıcı açılamadığında adres panoya
+  kopyalanmıyordu.
+- `rules.csv` yedeğinde virgül içeren adlara ait kurallar uygulanmıyordu; aynı ada ait birden
+  fazla kural artık veritabanındaki gibi birleştirilir.
+
 ---
 
 ## [2026.12.16.0841]

@@ -452,7 +452,6 @@ static partial class ClientAgent
         catch (Exception ex) { Log("VC outbox yazilamadi (" + tur + "): " + Ortak.HataDetayi(ex)); }
     }
 
-    [STAThread]
     // HTTPS: TLS 1.2 + self-signed sertifika kabulu.
     // Print360.ini'de CertHash tanimliysa yalnizca o parmak izine sahip sertifika kabul edilir (pinning).
     static void TlsHazirla()
@@ -472,6 +471,9 @@ static partial class ClientAgent
         };
     }
 
+    // Arayuz (tepsi, pencereler, pano) ANA is parcaciginda calisir: STA olmali. Oznitelik eskiden
+    // yanlislikla TlsHazirla()'nin ustundeydi; Main MTA calisiyor, pano islemleri hata veriyordu.
+    [STAThread]
     static void Main()
     {
         TlsHazirla();
