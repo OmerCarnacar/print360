@@ -336,6 +336,55 @@ CREATE INDEX IF NOT EXISTS ix_queue_makine ON JobQueue(Makine,Durum);";
     }
 
     // kv: "@ad", deger, "@ad2", deger2 ...
+    // YETKI KURALLARINI TEK ISLEMDE yazar. Eskiden "DELETE FROM Rules" ve ardindan tek tek INSERT
+    // ayri komutlardi: arada ajan kurallari okursa engelli kullanicinin isi gecebiliyor, bir INSERT
+    // basarisiz olursa kurallar sessizce kayboluyordu. Artik ya hepsi yazilir ya hicbir sey degismez.
+    // Her kural: { tip, ad, engel (bool), kota (int) }
+    public static bool KurallariYaz(System.Collections.Generic.IEnumerable<object[]> kurallar)
+    {
+        if (Motor == DbMotor.Yok) { Err = "Veritabani yok"; return false; }
+        const string ekle = "INSERT INTO Rules(Tip,Ad,Engel,Kota) VALUES(@t,@a,@e,@k)";
+        try
+        {
+            if (_motor == DbMotor.Sqlite)
+            {
+                using (var c = SqliteAc())
+                using (var tx = c.BeginTransaction())
+                {
+                    using (var cmd = c.CreateCommand()) { cmd.Transaction = tx; cmd.CommandText = "DELETE FROM Rules"; cmd.ExecuteNonQuery(); }
+                    foreach (var k in kurallar)
+                        using (var cmd = c.CreateCommand())
+                        {
+                            cmd.Transaction = tx; cmd.CommandText = ekle;
+                            SqliteParams(cmd, new object[] { "@t", k[0], "@a", k[1], "@e", (bool)k[2] ? 1 : 0, "@k", Convert.ToInt32(k[3]) });
+                            cmd.ExecuteNonQuery();
+                        }
+                    tx.Commit();
+                }
+            }
+            else
+            {
+                using (var c = new SqlConnection(ConnStr()))
+                {
+                    c.Open();
+                    using (var tx = c.BeginTransaction())
+                    {
+                        using (var cmd = new SqlCommand("DELETE FROM Rules", c, tx)) cmd.ExecuteNonQuery();
+                        foreach (var k in kurallar)
+                            using (var cmd = new SqlCommand(ekle, c, tx))
+                            {
+                                AddParams(cmd, new object[] { "@t", k[0], "@a", k[1], "@e", (bool)k[2] ? 1 : 0, "@k", Convert.ToInt32(k[3]) });
+                                cmd.ExecuteNonQuery();
+                            }
+                        tx.Commit();
+                    }
+                }
+            }
+            Err = null; return true;
+        }
+        catch (Exception ex) { Err = ex.Message; return false; }
+    }
+
     public static bool Exec(string sql, params object[] kv)
     {
         if (Motor == DbMotor.Yok) { Err = "Veritabani yok"; return false; }

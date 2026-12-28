@@ -888,11 +888,9 @@ static class Panel360
             // ONCE veritabani (ajanin birincil kaynagi), sonra yedek dosya. Kok klasor kullanicilara
             // salt okunur: panel yonetici onayi olmadan (UAC) acildiysa rules.csv yazilamaz. Eskiden
             // dosya ONCE yaziliyordu; hata verince kurallar veritabanina da HIC yazilmiyordu.
-            bool sqlTamam = Db.Exec("DELETE FROM Rules");
-            if (sqlTamam)
-                foreach (var k in liste.Where(x => x.Engelli || x.GunlukSayfaKotasi > 0))
-                    sqlTamam &= Db.Exec("INSERT INTO Rules(Tip,Ad,Engel,Kota) VALUES(@t,@a,@e,@k)",
-                        "@t", k.Tip, "@a", k.Ad, "@e", k.Engelli ? 1 : 0, "@k", k.GunlukSayfaKotasi);
+            // Tek islemde: arada ajan bos kural listesi gormesin, yarim kayit kurallari silmesin
+            bool sqlTamam = Db.KurallariYaz(liste.Where(x => x.Engelli || x.GunlukSayfaKotasi > 0)
+                .Select(k => new object[] { k.Tip, k.Ad, k.Engelli, k.GunlukSayfaKotasi }).ToList());
             string sqlHata = sqlTamam ? null : Db.Err, dosyaHata = null;
             try { File.WriteAllText(@"C:\Print360\rules.csv", sb.ToString()); }
             catch (Exception ex) { dosyaHata = ex.Message; }

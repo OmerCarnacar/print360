@@ -691,6 +691,15 @@ partial class UzmanTest
             Kontrol(b.Password == pw && b.DataSource == "SRV" && b.InitialCatalog == "Print360",
                     "ozel karakterli SQL parolasi baglanti dizesini bozmaz: " + pw, b.ConnectionString);
         }
+        // Yetki kurallari tek islemde: yarim kalan kayit onceki kurallari silmez
+        Kontrol(Db.KurallariYaz(new List<object[]> { new object[] { "user", "ayse", true, 0 }, new object[] { "user", "mehmet", false, 30 } }),
+                "yetki kurallari yazildi", Db.Err);
+        bool yarim = Db.KurallariYaz(new List<object[]> { new object[] { "user", "yeni", true, 0 }, new object[] { "user", null, true, 0 } });
+        var kalan = Db.Query("SELECT Ad FROM Rules ORDER BY Ad");
+        Kontrol(!yarim && kalan != null && kalan.Rows.Count == 2 && Convert.ToString(kalan.Rows[0][0]) == "ayse",
+                "kayit yarida hata verirse onceki kurallar AYNEN kalir (bos liste ya da yarim liste yok)",
+                yarim + " / " + (kalan == null ? "null" : kalan.Rows.Count.ToString()));
+        Db.Exec("DELETE FROM Rules");
         string vk = Path.Combine(kok, "vt-yol");
         Directory.CreateDirectory(vk);
         Kontrol(Db.SqliteYolu(vk) == Path.Combine(vk, "data\\print360.db"), "yeni kurulumda veritabani data\\ altinda", null);

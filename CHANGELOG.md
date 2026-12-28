@@ -10,6 +10,19 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
 
 ---
 
+## [Yayınlanmamış]
+
+### Düzeltmeler
+- **Yetki kaydı sırasında engel kısa süre devre dışı kalabiliyordu.** Kayıt önce tüm kuralları
+  silip sonra tek tek ekliyordu; bu arada gelen bir baskıda engelli kullanıcının işi geçebiliyor,
+  eklemelerden biri hata verirse kurallar sessizce kayboluyordu. Kayıt artık tek işlemde yapılır:
+  ya tamamı yazılır ya önceki kurallar aynen kalır (web paneli ve masaüstü paneli).
+- **Veritabanı `data\` klasörüne taşınamazsa ajan kayıt yazamıyordu.** Dosyayı bir yedekleme ya
+  da antivirüs programı açık tutuyorsa taşıma başarısız oluyor, veritabanı salt okunur kök klasörde
+  kalıyordu. Kurulum artık bu durumda dosyayı kopyalar; kopyalayamazsa kurulum sonunda açıkça uyarır.
+
+---
+
 ## [2026.12.28.0841]
 
 ### Güvenlik

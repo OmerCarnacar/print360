@@ -2489,15 +2489,16 @@ static class Dashboard
               .Append("\",\"").Append(engel.Contains(k) ? "1" : "0").Append("\",\"").Append(q).Append("\"\r\n");
         }
         File.WriteAllText(rulesCsv, sb.ToString());
-        // SQL'e de yaz (ajanin birincil kaynagi)
-        if (Db.Exec("DELETE FROM Rules"))
-            foreach (var k in engel.Union(kota.Keys))
-            {
-                var parts = k.Split(new[] { '|' }, 2);
-                int q; kota.TryGetValue(k, out q);
-                Db.Exec("INSERT INTO Rules(Tip,Ad,Engel,Kota) VALUES(@t,@a,@e,@k)",
-                    "@t", parts[0], "@a", parts[1], "@e", engel.Contains(k) ? 1 : 0, "@k", q);
-            }
+        // SQL'e de yaz (ajanin birincil kaynagi) - tek islemde
+        var kurallar = new List<object[]>();
+        foreach (var k in engel.Union(kota.Keys))
+        {
+            var parts = k.Split(new[] { '|' }, 2);
+            int q; kota.TryGetValue(k, out q);
+            kurallar.Add(new object[] { parts[0], parts[1], engel.Contains(k), q });
+        }
+        if (Db.Motor != Db.DbMotor.Yok && !Db.KurallariYaz(kurallar))
+            Log("UYARI: yetki kurallari veritabanina yazilamadi (" + Db.Err + "); onceki kurallar degismedi, rules.csv guncellendi");
         Log("Yetki kurallari guncellendi (" + engel.Count + " engel, " + kota.Count + " kota)");
         Redirect(ctx, "/yetki");
         return null;

@@ -204,7 +204,8 @@ static class Kurulum
         foreach (var d in new[] { BASE, "spool", "logs", "stats", @"stats\clients", "archive", "queue", "update", "data" })
             Directory.CreateDirectory(d == BASE ? BASE : Path.Combine(BASE, d));
         // Surecler EskiSurumuTemizle'de durduruldu: veritabani simdi guvenle tasinir.
-        foreach (var m in VeritabaniniTasi(BASE)) Yaz("  " + m);
+        foreach (var m in VeritabaniniTasi(BASE))
+            if (m.StartsWith("UYARI: ")) Uyari(m.Substring(7)); else Yaz("  " + m);
         foreach (var m in SunucuIzinleri(BASE)) Uyari(m);
         Yaz("[1/8] Klasorler hazir: " + BASE + " (kok salt okunur, veri klasorleri yazilabilir)");
 
@@ -1847,7 +1848,7 @@ static class Kurulum
         var m = new List<string>();
         string eski = Path.Combine(kok, "print360.db"), yeniKlasor = Path.Combine(kok, "data"), yeni = Path.Combine(yeniKlasor, "print360.db");
         if (!File.Exists(eski)) return m;
-        if (File.Exists(yeni)) { m.Add("UYARI: hem " + eski + " hem " + yeni + " var; data\\ altindaki kullaniliyor, eski dosyaya dokunulmadi."); return m; }
+        if (File.Exists(yeni)) { m.Add("NOT: hem " + eski + " hem " + yeni + " var; data\\ altindaki kullaniliyor, eski dosyaya dokunulmadi."); return m; }
         try
         {
             Directory.CreateDirectory(yeniKlasor);
@@ -1867,7 +1868,29 @@ static class Kurulum
             }
             m.Add("Veritabani tasindi: " + eski + " -> " + yeni);
         }
-        catch (Exception ex) { m.Add("UYARI: veritabani tasinamadi, eski yerinde kullaniliyor (" + ex.Message + ")"); }
+        catch (Exception ex)
+        {
+            // Tasinamadi (yedekleme/antivirus dosyayi acik tutuyor olabilir). Eski yerinde KALAMAZ:
+            // kok klasor birazdan kullanicilara salt okunur olur ve oturumdaki ajan oraya yazamaz
+            // (SQLite yanina -wal/-shm de olusturur). Surecler durdu: kopya tutarlidir.
+            var kopyalanan = new List<string>();
+            try
+            {
+                foreach (var ek in new[] { "-wal", "-shm", "-journal" })
+                    if (File.Exists(eski + ek)) { File.Copy(eski + ek, yeni + ek, false); kopyalanan.Add(yeni + ek); }
+                File.Copy(eski, yeni, false);
+                m.Add("Veritabani tasinamadi (" + ex.Message + "), data\\ klasorune KOPYALANDI; artik o kullanilir. "
+                    + "Eski dosya yerinde kaldi: " + eski);
+            }
+            catch (Exception ex2)
+            {
+                foreach (var f in kopyalanan) try { File.Delete(f); } catch { }
+                try { if (File.Exists(yeni)) File.Delete(yeni); } catch { }
+                m.Add("UYARI: veritabani data\\ klasorune tasinamadi ve kopyalanamadi (" + ex2.Message + "). Oturumdaki "
+                    + "yazdirma ajani kayitlari veritabani yerine dosyaya yazar. Dosyayi kullanan programi (yedekleme, "
+                    + "antivirus) kapatip kurulumu tekrar calistirin: " + eski);
+            }
+        }
         return m;
     }
 

@@ -90,8 +90,16 @@ class UzerineKurulumTest
         Yaz(k2, "print360.db", "ANA"); Yaz(k2, "print360.db-wal", "WAL");
         using (new FileStream(Path.Combine(k2, "print360.db"), FileMode.Open, FileAccess.Read, FileShare.Read))
             m = (List<string>)K("VeritabaniniTasi", k2);
-        Kontrol(Var(k2, "print360.db") && Var(k2, "print360.db-wal") && !Var(k2, "data\\print360.db") && !Var(k2, "data\\print360.db-wal"),
-                "ana dosya kilitliyse hicbir sey tasinmaz (WAL geri alinir)", string.Join(" | ", m.ToArray()));
+        Kontrol(Var(k2, "print360.db") && Var(k2, "print360.db-wal") && File.ReadAllText(Path.Combine(k2, "data\\print360.db")) == "ANA"
+                && File.ReadAllText(Path.Combine(k2, "data\\print360.db-wal")) == "WAL",
+                "ana dosya silinemiyorsa (okumaya acik) data\\ klasorune KOPYALANIR: kilitli kokte kalmaz", string.Join(" | ", m.ToArray()));
+        string k3 = Path.Combine(k, "tamkilit");
+        Yaz(k3, "print360.db", "ANA"); Yaz(k3, "print360.db-wal", "WAL");
+        using (new FileStream(Path.Combine(k3, "print360.db"), FileMode.Open, FileAccess.Read, FileShare.None))
+            m = (List<string>)K("VeritabaniniTasi", k3);
+        Kontrol(Var(k3, "print360.db") && Var(k3, "print360.db-wal") && !Var(k3, "data\\print360.db") && !Var(k3, "data\\print360.db-wal"),
+                "tamamen kilitliyse hicbir sey tasinmaz, yarim kopya birakilmaz", string.Join(" | ", m.ToArray()));
+        Kontrol(m.Count == 1 && m[0].StartsWith("UYARI: "), "bu durum kurulum sonunda UYARI olarak gosterilir", string.Join(" | ", m.ToArray()));
     }
 
     static bool Var(string kok, string yol) { return File.Exists(Path.Combine(kok, yol)) || Directory.Exists(Path.Combine(kok, yol)); }
