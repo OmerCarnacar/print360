@@ -339,9 +339,12 @@ static class ServerAgent
     }
 
     // Kullanicinin bugunku sayfa toplami (kota denetimi icin) - once SQL, sonra CSV
-    static int TodayPages()
+    static int TodayPages() { return BugunkuSayfa("Kullanici", user, 1); }
+
+    // sutun: "Kullanici" ya da "Makine" (sabit, disaridan gelmez); csvSira: jobs.csv'deki alan sirasi
+    static int BugunkuSayfa(string sutun, string ad, int csvSira)
     {
-        var o = Db.Scalar("SELECT ISNULL(SUM(Sayfa),0) FROM Jobs WHERE UPPER(Kullanici)=UPPER(@u) AND Durum='OK' AND Tarih >= CAST(GETDATE() AS DATE)", "@u", user);
+        var o = Db.Scalar("SELECT ISNULL(SUM(Sayfa),0) FROM Jobs WHERE UPPER(" + sutun + ")=UPPER(@u) AND Durum='OK' AND Tarih >= CAST(GETDATE() AS DATE)", "@u", ad);
         if (o != null) return Convert.ToInt32(o);
         int sum = 0;
         try
@@ -351,7 +354,7 @@ static class ServerAgent
             foreach (var line in File.ReadAllLines(jobsCsv))
             {
                 var p = SplitCsv(line);
-                if (p.Length >= 5 && p[0].StartsWith(bugun) && string.Equals(p[1], user, StringComparison.OrdinalIgnoreCase)
+                if (p.Length >= 5 && p[0].StartsWith(bugun) && string.Equals(p[csvSira], ad, StringComparison.OrdinalIgnoreCase)
                     && (p.Length < 9 || p[8] == "OK"))
                 {
                     int n; if (int.TryParse(p[4], out n)) sum += n;
@@ -773,13 +776,17 @@ static class ServerAgent
         if (uEngel) engelSebep = "Kullanici engelli";
         else if (clientName.Length > 0 && mEngel) engelSebep = "Makine engelli";
 
+        // Makine kotasi masaustu panelinde girilip kaydediliyordu ama HIC uygulanmiyordu.
+        if (clientName.Length == 0) mKota = 0;
         byte[] pdfOn = null;
-        if (engelSebep == null && uKota > 0)
+        if (engelSebep == null && (uKota > 0 || mKota > 0))
         {
             try { pdfOn = File.ReadAllBytes(spoolFile); } catch { }
             int sayfa; int.TryParse(ilkSayfa, out sayfa);
             if (sayfa == 0 && pdfOn != null) sayfa = CountPages(pdfOn);
-            if (TodayPages() + sayfa > uKota) engelSebep = "Gunluk kota (" + uKota + " sayfa) asildi";
+            if (uKota > 0 && TodayPages() + sayfa > uKota) engelSebep = "Gunluk kota (" + uKota + " sayfa) asildi";
+            else if (mKota > 0 && BugunkuSayfa("Makine", clientName, 2) + sayfa > mKota)
+                engelSebep = "Makine gunluk kotasi (" + mKota + " sayfa) asildi";
         }
         if (engelSebep != null)
         {
@@ -797,8 +804,7 @@ static class ServerAgent
                 DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), user, clientName, docE, pagesE,
                 name, paperE, kbE, "ENGEL: " + engelSebep });
             int pgE; int.TryParse(pagesE, out pgE); int kbEi; int.TryParse(kbE, out kbEi);
-            Db.Exec("INSERT INTO Jobs(Tarih,Kullanici,Makine,Belge,Sayfa,Dosya,Kagit,KB,Durum) VALUES(GETDATE(),@u,@m,@b,@s,@f,@k,@kb,@d)",
-                "@u", user, "@m", clientName, "@b", docE, "@s", pgE, "@f", name, "@k", paperE, "@kb", kbEi, "@d", "ENGEL: " + engelSebep);
+            IsKaydiYaz(docE, pgE, name, paperE, kbEi, "ENGEL: " + engelSebep);
             Db.Alert("Engel", "Yazdirma engellendi: " + user + " / " + (docE.Length > 0 ? docE : "belge") + " (" + engelSebep + ")");
             Log("ENGELLENDI (" + engelSebep + "): " + docE);
             return;
@@ -913,8 +919,7 @@ static class ServerAgent
         AppendCsv(jobsCsv, new[] {
             DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), user, clientName, doc, pages, name, paper, kb, "OK" });
         int pg2; int.TryParse(pages, out pg2); int kb2; int.TryParse(kb, out kb2);
-        if (!Db.Exec("INSERT INTO Jobs(Tarih,Kullanici,Makine,Belge,Sayfa,Dosya,Kagit,KB,Durum) VALUES(GETDATE(),@u,@m,@b,@s,@f,@k,@kb,'OK')",
-                "@u", user, "@m", clientName, "@b", doc, "@s", pg2, "@f", name, "@k", paper, "@kb", kb2))
+        if (!IsKaydiYaz(doc, pg2, name, paper, kb2, "OK"))
             Log("SQL yazilamadi (CSV'de kayitli): " + Db.Err);
         Log("Is gonderildi [" + kanal + "]: " + name + "  Belge: " + doc + "  Sayfa: " + pages + "  Kagit: " + paper + "  " + kb + " KB");
     }
@@ -1171,6 +1176,7 @@ static class ServerAgent
                 // "date","machine","fileName","printer","durum"
                 var f = SplitCsv(icerik.Trim());
                 if (f.Length < 5) return;
+                Db.BildirimAlanlariniKirp(f);
                 DateTime pt;
                 if (!DateTime.TryParseExact(f[0], "yyyy-MM-dd HH:mm:ss",
                         System.Globalization.CultureInfo.InvariantCulture,
@@ -1266,10 +1272,13 @@ static class ServerAgent
 
     static string Sanitize(string s) { return Kuyruk.Sanitize(s); }   // tek kural: klasor adlari uyussun
 
-    static void IsKaydiYaz(string belge, int sayfa, string dosya, string kagit, int kb, string durum)
+    // Tum is kayitlari buradan: alanlar MSSQL sutun boylarina kirpilir. Uzun belge adi (web sayfasi
+    // basligi) eskiden INSERT'i dusuruyordu; is panelde ve kota toplaminda hic gorunmuyordu.
+    static bool IsKaydiYaz(string belge, int sayfa, string dosya, string kagit, int kb, string durum)
     {
-        Db.Exec("INSERT INTO Jobs(Tarih,Kullanici,Makine,Belge,Sayfa,Dosya,Kagit,KB,Durum) VALUES(GETDATE(),@u,@m,@b,@s,@f,@k,@kb,@d)",
-            "@u", user, "@m", clientName, "@b", belge ?? "", "@s", sayfa, "@f", dosya ?? "", "@k", kagit ?? "", "@kb", kb, "@d", durum);
+        return Db.Exec("INSERT INTO Jobs(Tarih,Kullanici,Makine,Belge,Sayfa,Dosya,Kagit,KB,Durum) VALUES(GETDATE(),@u,@m,@b,@s,@f,@k,@kb,@d)",
+            "@u", Db.Kirp(user, 100), "@m", Db.Kirp(clientName, 100), "@b", Db.Kirp(belge ?? "", 400), "@s", sayfa,
+            "@f", Db.Kirp(dosya ?? "", 200), "@k", Db.Kirp(kagit ?? "", 50), "@kb", kb, "@d", Db.Kirp(durum, 100));
     }
 
     static void AppendCsv(string path, string[] fields)

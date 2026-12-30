@@ -822,7 +822,7 @@ static class Panel360
         sp.Children.Add(Baslik("Yetkiler — Engelleme ve Kotalar"));
         sp.Children.Add(new TextBlock
         {
-            Text = "Engelli işaretlenen kullanıcı/makine yazdıramaz. Kota: kullanıcının günlük sayfa limiti (0 = limitsiz). Denetim sunucu ajanında uygulanır.",
+            Text = "Engelli işaretlenen kullanıcı/makine yazdıramaz. Kota: kullanıcının ya da makinenin günlük sayfa limiti (0 = limitsiz). Denetim sunucu ajanında uygulanır.",
             Foreground = Gri, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10)
         });
 

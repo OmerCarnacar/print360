@@ -309,6 +309,7 @@ static class Dashboard
                 {
                     var f = ParseCsvLine(line);
                     if (f.Length < 5) continue;
+                    Db.BildirimAlanlariniKirp(f);   // uzun hata metni MSSQL'de kaydi ve uyariyi dusuruyordu
                     DateTime pt;
                     if (!DateTime.TryParseExact(f[0], "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out pt))
                         pt = DateTime.Now;
@@ -2253,7 +2254,7 @@ static class Dashboard
         var sb = new StringBuilder();
         if (mesaj != null) sb.Append("<div class='info'>").Append(mesaj).Append("</div>");
         sb.Append("<div class='info'>&#304;&#351;aretlenen kullan&#305;c&#305;/makine yazd&#305;ramaz; engellenen i&#351;ler kay&#305;tlara \"Engellendi\" olarak ge&ccedil;er. ")
-          .Append("Kota: kullan&#305;c&#305;n&#305;n g&uuml;nl&uuml;k toplam sayfa limiti (0 = limitsiz). Denetim sunucu taraf&#305;nda uygulan&#305;r.</div>");
+          .Append("Kota: kullan&#305;c&#305;n&#305;n ya da makinenin g&uuml;nl&uuml;k toplam sayfa limiti (0 = limitsiz). Denetim sunucu taraf&#305;nda uygulan&#305;r.</div>");
         sb.Append("<form method='post' action='/yetki/kaydet'>");
 
         sb.Append("<div class='cols'><div>");
@@ -2269,13 +2270,18 @@ static class Dashboard
               .Append("<td><input type='number' name='q_u_").Append(enc).Append("' value='").Append(H(kota)).Append("' min='0' style='width:80px'></td></tr>");
         }
         sb.Append("</table></div><div>");
-        sb.Append("<h2>Makineler</h2><table><tr><th>Makine</th><th>Engelle</th></tr>");
+        // Makine kotasi da gosterilir: eskiden burada yoktu, masaustu panelinde girilen makine kotasi
+        // web panelinden yapilan her kayitta sessizce siliniyordu.
+        sb.Append("<h2>Makineler</h2><table><tr><th>Makine</th><th>Engelle</th><th>G&uuml;nl&uuml;k Sayfa Kotas&#305;</th></tr>");
         foreach (var m in machines)
         {
             string[] r; rules.TryGetValue("machine|" + m, out r);
             bool eng = r != null && r[2] == "1";
+            string kota = r != null && r.Length > 3 ? r[3] : "0";
+            string enc = WebUtility.UrlEncode(m);
             sb.Append("<tr><td>").Append(H(m)).Append("</td>")
-              .Append("<td><input type='checkbox' name='b_m_").Append(WebUtility.UrlEncode(m)).Append("' value='1'").Append(eng ? " checked" : "").Append("></td></tr>");
+              .Append("<td><input type='checkbox' name='b_m_").Append(enc).Append("' value='1'").Append(eng ? " checked" : "").Append("></td>")
+              .Append("<td><input type='number' name='q_m_").Append(enc).Append("' value='").Append(H(kota)).Append("' min='0' style='width:80px'></td></tr>");
         }
         sb.Append("</table></div></div>");
         sb.Append("<div style='margin-top:16px'><button type='submit' class='dateform' style='background:#1f3a5f;color:#fff;border:0;border-radius:8px;padding:10px 26px;font-size:14px;cursor:pointer'>Kaydet</button></div>");
@@ -2474,10 +2480,10 @@ static class Dashboard
             string key = WebUtility.UrlDecode(p[0]), val = WebUtility.UrlDecode(p[1]);
             if (key.StartsWith("b_u_")) engel.Add("user|" + WebUtility.UrlDecode(key.Substring(4)));
             else if (key.StartsWith("b_m_")) engel.Add("machine|" + WebUtility.UrlDecode(key.Substring(4)));
-            else if (key.StartsWith("q_u_"))
+            else if (key.StartsWith("q_u_") || key.StartsWith("q_m_"))
             {
                 int q; int.TryParse(val, out q);
-                if (q > 0) kota["user|" + WebUtility.UrlDecode(key.Substring(4))] = q;
+                if (q > 0) kota[(key[2] == 'u' ? "user|" : "machine|") + WebUtility.UrlDecode(key.Substring(4))] = q;
             }
         }
         var sb = new StringBuilder();

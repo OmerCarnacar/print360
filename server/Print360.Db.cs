@@ -665,10 +665,27 @@ IF OBJECT_ID('dbo.JobQueue','U') IS NULL CREATE TABLE dbo.JobQueue(
     const int UYARI_LIMIT = 500;
     static readonly object _uKilit = new object();
 
+    // MSSQL sutunlari sinirli (NVARCHAR(n)); uzun deger INSERT'i "String or binary data would be
+    // truncated" hatasiyla TUMDEN dusuruyordu: kayit da uyari da sessizce kayboluyordu.
+    // Deger sutuna sigacak kadar kirpilir (SQLite'ta da ayni davranis olsun diye her motorda).
+    public static string Kirp(string s, int enFazla)
+    {
+        return s == null || s.Length <= enFazla ? s : s.Substring(0, enFazla);
+    }
+
+    // Istemcinin "basildi" bildirimi: "tarih","makine","dosya","yazici","durum" (Printed tablosu)
+    public static void BildirimAlanlariniKirp(string[] f)
+    {
+        if (f.Length > 1) f[1] = Kirp(f[1], 100);
+        if (f.Length > 2) f[2] = Kirp(f[2], 200);
+        if (f.Length > 3) f[3] = Kirp(f[3], 200);
+        if (f.Length > 4) f[4] = Kirp(f[4], 200);
+    }
+
     public static void Alert(string tur, string mesaj)
     {
         // 1) SQL (varsa)
-        Exec("INSERT INTO Alerts(Tarih,Tur,Mesaj,Okundu) VALUES(GETDATE(),@t,@m,0)", "@t", tur, "@m", mesaj);
+        Exec("INSERT INTO Alerts(Tarih,Tur,Mesaj,Okundu) VALUES(GETDATE(),@t,@m,0)", "@t", Kirp(tur, 50), "@m", Kirp(mesaj, 500));
         // 2) Dosya (her zaman) - SQL yoksa panel buradan okur
         try
         {

@@ -160,6 +160,33 @@ class SunucuAjaniTest
             kural = new object[] { csv, "user", "Ayse", false, 0 };
             Cagir("CsvKurali", kural);
             Kontrol(!(bool)kural[3] && (int)kural[4] == 15, "ayni kisinin iki kuralinda en kucuk kota; makine kurali kullaniciya karismaz", kural[3] + " / " + kural[4]);
+
+            Console.WriteLine("--- 10. Makine kotasi uygulanir (masaustu panelinde girilir, eskiden yok sayiliyordu)");
+            Db.Exec("DELETE FROM Rules"); Db.Exec("DELETE FROM Jobs");
+            Cagir("IstemciAdiTazele");
+            string mak = (string)Oku("clientName");
+            if (mak.Length == 0) { mak = "OFIS-PC"; Ayarla("clientName", mak); }
+            Db.Exec("INSERT INTO Rules(Tip,Ad,Engel,Kota) VALUES('machine',@m,0,10)", "@m", mak.ToLowerInvariant());
+            Db.Exec("INSERT INTO Jobs(Tarih,Kullanici,Makine,Sayfa,Durum) VALUES(GETDATE(),'MEHMET',@m,9,'OK')", "@m", mak);
+            Db.Exec("INSERT INTO Jobs(Tarih,Kullanici,Makine,Sayfa,Durum) VALUES(GETDATE(),'MEHMET','BASKA-PC',50,'OK')");
+            int makBugun = (int)Cagir("BugunkuSayfa", "Makine", mak, 2);
+            Kontrol(makBugun == 9, "makinenin bugunku toplami yalniz o makineyi sayar", makBugun.ToString());
+            Ayarla("gonderilmisSpool", null);
+            File.WriteAllText(a, "%PDF-1.4 /Type /Page x /Type /Page y %%EOF");   // 2 sayfa: 9 + 2 > 10
+            Cagir("Dispatch", "", a);
+            object mEngel = Db.Scalar("SELECT COUNT(*) FROM Jobs WHERE Durum LIKE 'ENGEL: Makine gunluk kotasi%'");
+            Kontrol(mEngel != null && Convert.ToInt32(mEngel) == 1, "makine kotasini asan is ENGELLENDI", Convert.ToString(mEngel));
+            Kontrol(Directory.Exists(Kuyruk.Kok) == false || Directory.GetFiles(Kuyruk.Kok, "*.gz", SearchOption.AllDirectories).Length == 0,
+                    "engellenen is istemciye gonderilmedi", null);
+            Db.Exec("DELETE FROM Rules"); Db.Exec("DELETE FROM Jobs");
+
+            Console.WriteLine("--- 11. Uzun belge adi kaydi dusurmez (MSSQL NVARCHAR(400))");
+            bool yazildi = (bool)Cagir("IsKaydiYaz", new string('B', 650), 1, new string('d', 260) + ".pdf", "A4", 1, "OK");
+            object boy = Db.Scalar("SELECT MAX(LENGTH(Belge)) FROM Jobs");
+            object dboy = Db.Scalar("SELECT MAX(LENGTH(Dosya)) FROM Jobs");
+            Kontrol(yazildi && Convert.ToInt32(boy) == 400 && Convert.ToInt32(dboy) == 200, "belge adi 400, dosya adi 200 karaktere kirpilip yazildi",
+                    yazildi + " / " + boy + " / " + dboy);
+            Db.Exec("DELETE FROM Jobs");
         }
         catch (Exception ex) { Kontrol(false, "BEKLENMEYEN ISTISNA", ex.ToString()); }
         finally { try { Directory.Delete(kok, true); } catch { } }

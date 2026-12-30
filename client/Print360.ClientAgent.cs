@@ -2892,7 +2892,9 @@ static partial class ClientAgent
                 var parca = new StringBuilder();
                 int i = gonderilen;
                 while (i < satirlar.Count && parca.Length + satirlar[i].Length + 2 < 9000) { parca.Append(satirlar[i]).Append("\r\n"); i++; }
-                if (i == gonderilen) i++;   // tek satir 9000'i asiyorsa yine de dene
+                // Tek satir 9000'i asiyorsa TEK BASINA gonderilir. Eskiden yalniz sayac ilerliyor, BOS
+                // govde gonderiliyordu: sunucu "OK" deyince satir dosyadan silinip kayboluyordu.
+                if (i == gonderilen) { parca.Append(satirlar[i]).Append("\r\n"); i++; }
                 try
                 {
                     using (var wc = new P360WebClient()) { wc.Encoding = Encoding.UTF8; wc.UploadString(url, "POST", parca.ToString()); }

@@ -20,6 +20,14 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
 - **Veritabanı `data\` klasörüne taşınamazsa ajan kayıt yazamıyordu.** Dosyayı bir yedekleme ya
   da antivirüs programı açık tutuyorsa taşıma başarısız oluyor, veritabanı salt okunur kök klasörde
   kalıyordu. Kurulum artık bu durumda dosyayı kopyalar; kopyalayamazsa kurulum sonunda açıkça uyarır.
+- **Makine kotası uygulanmıyordu.** Masaüstü panelinde makineye girilen günlük sayfa kotası
+  kaydediliyor ama sunucu ajanı onu hiç denetlemiyordu; web panelinden yapılan her kayıt da bu
+  kotayı siliyordu. Kota artık uygulanıyor ve web panelinin Yetkiler sayfasında da düzenlenebiliyor.
+- **MSSQL'de uzun metinler kaydı düşürüyordu.** Uzun bir hata açıklaması ya da belge adı sütun
+  sınırını aşınca kayıt hiç yazılmıyordu: basılamayan iş panelde "Teslim edildi" kalıyor, uyarı
+  da düşmüyordu. Metinler artık sütuna sığacak kadar kısaltılıp yazılıyor.
+- **İstemcide bekleyen çok uzun bir bildirim kayboluyordu.** 9.000 karakteri aşan tek bir bekleyen
+  bildirim boş gönderilip dosyadan siliniyordu. Artık tek başına gönderiliyor.
 
 ---
 

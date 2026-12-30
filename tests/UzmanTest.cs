@@ -615,6 +615,23 @@ partial class UzmanTest
             using (var wc = new WebClient()) { wc.Encoding = Encoding.UTF8; wc.UploadString(url, "POST", satir); }
         int uyari = Db.UyarilariOku(500).Count(u => string.Join("|", u).Contains(ad));
         Kontrol(uyari == 1, "ayni HATA bildirimi 3 kez geldi: panelde BIR uyari", uyari + " uyari");
+
+        // REGRESYON: 9000 karakteri asan TEK bekleyen bildirim bos govdeyle gonderilip dosyadan
+        // siliniyordu (kayboluyordu). Uzun hata metni MSSQL'de (Durum NVARCHAR(200)) kaydi da dusururdu.
+        string bekleyen = Path.Combine(kok, "istemci\\stats\\gonderilemeyen-bildirimler.csv");
+        try { File.Delete(bekleyen); } catch { }
+        string ad4 = "20261230_100000_001_KUL3~Cok Uzun Hata.pdf";
+        File.WriteAllText(bekleyen, Url + "\t\"" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\",\"" + makine + "\",\"" + ad4
+            + "\",\"HP\",\"HATA: " + new string('x', 9500) + "\"\r\n");
+        Cagir(typeof(ClientAgent), "BekleyenBildirimleriGonder", Url, "testkey", true);
+        object k4 = Db.Scalar("SELECT COUNT(*) FROM Printed WHERE Dosya=@f", "@f", ad4);
+        bool geldi = k4 != null && Convert.ToInt32(k4) == 1;
+        Kontrol(geldi && !File.Exists(bekleyen), "9000 karakteri asan bildirim GONDERILDI (eskiden bos govdeyle gidip kayboluyordu)",
+                geldi + " | dosya " + (File.Exists(bekleyen) ? "duruyor" : "yok"));
+        object durumBoy = Db.Scalar("SELECT MAX(LENGTH(Durum)) FROM Printed WHERE Dosya=@f", "@f", ad4);
+        Kontrol(durumBoy != null && durumBoy != DBNull.Value && Convert.ToInt32(durumBoy) == 200, "uzun durum metni 200 karaktere kirpilip kaydedildi", Convert.ToString(durumBoy));
+        object uyariBoy = Db.Scalar("SELECT MAX(LENGTH(Mesaj)) FROM Alerts WHERE Mesaj LIKE @m", "@m", "%" + ad4 + "%");
+        Kontrol(uyariBoy != null && uyariBoy != DBNull.Value && Convert.ToInt32(uyariBoy) <= 500, "uyari veritabanina 500 karakter sinirinda yazildi", Convert.ToString(uyariBoy));
     }
 
     static string Sayfa(string yol, string govde = null)
