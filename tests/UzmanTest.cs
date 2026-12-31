@@ -425,7 +425,7 @@ partial class UzmanTest
         Console.WriteLine("--- 11. 'Basildi' bildirimi uctan uca (istemci -> sunucu -> panel)");
         Ayarla(typeof(ClientAgent), "printedCsv", Path.Combine(kok, "istemci\\stats\\printed.csv"));
         string ad = "20261015_090000_001_KUL1~Şirket İçi Özet.pdf";
-        Cagir(typeof(ClientAgent), "RecordPrinted", ad, makine + " \\ Yazıcı Ğ-1", "OK");
+        Cagir(typeof(ClientAgent), "RecordPrinted", ad, makine + " \\ Yazıcı Ğ-1", "OK", null);
         string[] kayit;
         bool var = Basilanlar().TryGetValue(ad, out kayit);
         Kontrol(var && kayit[3] == makine + " \\ Yazıcı Ğ-1", "panel isi 'Basildi' goruyor; Turkce belge ve yazici adi bozulmadi",
@@ -440,7 +440,7 @@ partial class UzmanTest
         int bos; var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); bos = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop();
         IniYaz("testkey", "localhost:" + bos);
         string ad = "20261015_091000_001_KUL1~Bekleyen Bildirim.pdf";
-        Cagir(typeof(ClientAgent), "RecordPrinted", ad, makine + " \\ HP", "OK");
+        Cagir(typeof(ClientAgent), "RecordPrinted", ad, makine + " \\ HP", "OK", null);
         string bekleyen = Path.Combine(kok, "istemci\\stats\\gonderilemeyen-bildirimler.csv");
         Kontrol(File.Exists(bekleyen) && File.ReadAllText(bekleyen).Contains(ad) && !Basilanlar().ContainsKey(ad),
                 "sunucu kapali: bildirim kalici dosyada bekliyor (eskiden kayboluyordu)", null);
@@ -569,7 +569,7 @@ partial class UzmanTest
         string ikinci = "http://localhost:" + bos;       // isi veren IKINCI sunucu (su an kapali)
         string ad = "20261203_101500_001_KUL2~Ikinci Sunucunun Isi.pdf";
         Cagir(C, "IsKaynagiHatirla", ad, ikinci);
-        Cagir(C, "RecordPrinted", ad, makine + " \\ HP", "OK");
+        Cagir(C, "RecordPrinted", ad, makine + " \\ HP", "OK", null);
         Kontrol(!Basilanlar().ContainsKey(ad), "bildirim ilk sunucuya GITMEDI (eskiden yanlis sunucuya gidiyordu)");
         string icerik = File.Exists(bekleyen) ? File.ReadAllText(bekleyen) : "";
         Kontrol(icerik.StartsWith(ikinci + "\t") && icerik.Contains(ad), "kendi sunucusu icin hedefiyle bekletiliyor", icerik);
@@ -585,7 +585,7 @@ partial class UzmanTest
         Kontrol(kalan.Contains(ad) && !kalan.Contains(ad2), "gonderilen cikarildi, diger sunucununki kaldi", kalan);
 
         string ad3 = "20261203_101700_001_KUL2~Kaynagi Bilinmeyen.pdf";
-        Cagir(C, "RecordPrinted", ad3, makine + " \\ HP", "OK");
+        Cagir(C, "RecordPrinted", ad3, makine + " \\ HP", "OK", null);
         Kontrol(Basilanlar().ContainsKey(ad3), "kaynagi bilinmeyen is eskisi gibi ayardaki sunucuya gider");
         try { File.Delete(bekleyen); } catch { }
     }
@@ -885,9 +885,9 @@ partial class UzmanTest
         Kontrol(alanMetni != null && alanMetni.Contains("SON IS BASILAMADI") && dugmeler.Contains("Panoya kopyala"),
                 "istemci rapor penceresi raporu alanda gosteriyor, kopyalama ayri dugmede", dugmeler);
 
-        // Gunluk ve Hatalar sekmelerinde kopyala dugmesi
+        // Durum penceresi: kopyala dugmeleri var; liste yenilenince SECIM KAYBOLMAZ (eskiden 2 sn'de bir siliniyordu)
         var pencTur = typeof(ClientAgent).GetNestedType("DurumPenceresi", BindingFlags.NonPublic);
-        string sekmeler = "";
+        string pencDugme = "";
         using (var penc = (System.Windows.Forms.Form)Activator.CreateInstance(pencTur, true))
         {
             var tara = new Queue<System.Windows.Forms.Control>(); tara.Enqueue(penc);
@@ -895,12 +895,20 @@ partial class UzmanTest
             {
                 var c = tara.Dequeue();
                 foreach (System.Windows.Forms.Control d in c.Controls) tara.Enqueue(d);
-                if (c is System.Windows.Forms.Button && c.Parent != null && c.Parent.Parent is System.Windows.Forms.TabPage)
-                    sekmeler += c.Parent.Parent.Text + ":" + c.Text + ";";
+                if (c is System.Windows.Forms.Button) pencDugme += c.Text + ";";
             }
         }
-        Kontrol(sekmeler.Contains("Gunluk:Gunlugu kopyala;") && sekmeler.Contains("Hatalar:Hatalari kopyala;"),
-                "Gunluk ve Hatalar sekmelerinde kopyala dugmesi var", sekmeler);
+        Kontrol(pencDugme.Contains("Günlüğü kopyala;") && pencDugme.Contains("Hataları kopyala;") && pencDugme.Contains("Sınama gönder;") && pencDugme.Contains("1. sıra yap;"),
+                "istemci penceresinde kopyala, sinama ve yazici secim dugmeleri var", pencDugme);
+        using (var lf = new System.Windows.Forms.Form { ShowInTaskbar = false, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Location = new System.Drawing.Point(-4000, -4000) })
+        using (var lv = new ClientAgent.Liste(new[] { "Yazici", "Durum" }, new[] { 1, 1 }))
+        {
+            lf.Controls.Add(lv); lf.Show();
+            Action<string> dol = d => lv.Doldur(new List<string[]> { new[] { "A", d }, new[] { "B", "Hazir" } }, new List<string> { "iyi", "iyi" }, new List<object> { "A", "B" }, "bos");
+            dol("Hazir"); lv.Items[1].Selected = true; dol("Hazir"); bool ayni = lv.SelectedItems.Count == 1;
+            dol("Cevrimdisi");
+            Kontrol(ayni && lv.SelectedItems.Count == 1 && (string)lv.SelectedItems[0].Tag == "B", "yazici listesi yenilenince secili yazici secili kalir", null);
+        }
         using (var kutu = new System.Windows.Forms.TextBox { Multiline = true, Text = "birinci satir\r\nGET /api/jobs?machine=PC&key=gizli123 -> 200" })
         {
             string tum = ClientAgent.KopyalanacakMetin(kutu);
@@ -932,7 +940,7 @@ partial class UzmanTest
         bagliAlan.SetValue(null, bagliEski);
         Kontrol(oz2.Contains("IS WINDOWS'A VERILDI AMA YAZICIDAN CIKMADI: 'Ofis Yazici'") && oz2.Contains("2 is bekliyor, en eskisi 30 dk"),
                 "ozet: is Windows kuyrugunda takiliysa SONUC bunu soyluyor", oz2);
-        Kontrol(!oz3.Contains("YAZICIDAN CIKMADI") && oz3.Contains("kuyruktan cikti"), "kuyruk bosalinca takildi denmiyor", oz3);
+        Kontrol(!oz3.Contains("YAZICIDAN CIKMADI") && oz3.Contains("Son is BASILDI"), "kuyruk bosalinca takildi denmiyor", oz3);
         // Yazici sinamasi: her asama ayri kanitlanir (gercek yaziciya basilmaz, sahte motor/kuyruk/sayac)
         int sayac = 5; bool artsin = true; string basilan = null; List<string[]> sq = new List<string[]>();
         ClientAgent.YaziciBilgisiOku = y => y == "Yok Yazici" ? null : new[] { "USB001", "" };
@@ -945,18 +953,70 @@ partial class UzmanTest
                 && basilan.StartsWith("%PDF-1.4") && basilan.Contains("Ofis Yazici \\(Kopya 1\\)"),
                 "sinama: calisan yazicida dort asama da OK, sayfada yazici adi var", s1);
         artsin = false; string s2 = sina("Ofis Yazici");
-        Kontrol(s2.StartsWith("False") && s2.Contains("4/4 WINDOWS 'BASILDI' SAYMADI"), "sinama: is kuyruktan silinirse 'basildi' DENMEZ", s2);
+        Kontrol(s2.StartsWith("False") && s2.Contains("4/4 Windows 'basıldı' saymadı"), "sinama: is kuyruktan silinirse 'basildi' DENMEZ", s2);
         sq = new List<string[]> { new[] { "", "Hata", "0" } }; string s3 = sina("Ofis Yazici");
-        Kontrol(s3.StartsWith("False") && s3.Contains("3/4 KUYRUKTA TAKILDI") && s3.Contains("durum: Hata"), "sinama: kuyrukta takilan sayfa acikca soylenir", s3);
+        Kontrol(s3.StartsWith("False") && s3.Contains("3/4 Kuyrukta takıldı") && s3.Contains("durum: Hata"), "sinama: kuyrukta takilan sayfa acikca soylenir", s3);
         sq = null; sayac = -1; string s4 = sina("Ofis Yazici");
         Kontrol(s4.Contains("[?] 3/4") && s4.Contains("[?] 4/4") && !s4.Contains("[OK] 3/4"), "sinama: okunamayan kuyruk/sayac basari SAYILMAZ, dogrulanamadi denir", s4);
         string s5 = sina("Yok Yazici"), s6 = sina("Microsoft Print to PDF");
-        Kontrol(s5.StartsWith("False") && s5.Contains("YAZICI GORULMUYOR") && s6.StartsWith("False") && s6.Contains("sanal"), "sinama: kurulu olmayan ve sanal yazici reddedilir", s5 + s6);
-        Kontrol(ClientAgent.SinamaYorumu("A (Kopya 1)", true, true, "A", new List<string>()).Contains("'1. SIRA yap'")
+        Kontrol(s5.StartsWith("False") && s5.Contains("Yazıcı görülmüyor") && s6.StartsWith("False") && s6.Contains("sanal"), "sinama: kurulu olmayan ve sanal yazici reddedilir", s5 + s6);
+        Kontrol(ClientAgent.SinamaYorumu("A (Kopya 1)", true, true, "A", new List<string>()).Contains("'1. sıra yap'")
                 && ClientAgent.SinamaYorumu("A", false, true, "A", new List<string> { "A (Kopya 1)" }).Contains("'A (Kopya 1)'")
-                && ClientAgent.SinamaYorumu("A", true, true, "a", new List<string>()).Contains("zaten bu yaziciya"),
+                && ClientAgent.SinamaYorumu("A", true, true, "a", new List<string>()).Contains("zaten bu yazıcıya"),
                 "sinama: yanita gore dogru yonlendirme (1. sira / diger kopya)", null);
         Kontrol(ClientAgent.SayacAdi("Ofis (Kopya 1)") == ClientAgent.SayacAdi("ofis [kopya 1]"), "sayac adi parantezli yazici adiyla eslesir", null);
+
+        // KUYRUK IZLEYICI: sonuc tek yerde kesinlesir; yerel kayit, istemci penceresi ve panel ayni seyi gosterir
+        var t0 = DateTime.Now.AddMinutes(-10);
+        string[] izAd = Enumerable.Range(1, 6).Select(n => "20261231_11000" + n + "_00" + n + "_KUL6~Izleme " + n + ".pdf").ToArray();
+        Func<int, string> satirlari = n => { string h = ""; foreach (var ln in File.ReadAllLines(pcsv)) if (ln.Contains(izAd[n - 1])) h += (ln.Contains("\"OK\"") ? "OK" : ln.Contains("HATA") ? "HATA" : "?") + ";"; return h; };
+        sq = new List<string[]>(); sayac = 10;
+        Action<int, string> kuyrugaKoy = (n, d) => { sq = new List<string[]> { new[] { @"C:\x\" + izAd[n - 1], d, "0", "0" } }; };
+
+        ClientAgent.IzlemeyeAl(izAd[0], "Ofis Yazici", null, 10, t0); kuyrugaKoy(1, "bekliyor");
+        ClientAgent.IzlemeTuru(t0.AddSeconds(3));
+        string i1a = satirlari(1); string gorunen1 = ClientAgent.IsListesi(50).First(x => x.Dosya == izAd[0]).Durum;
+        sq = new List<string[]>(); sayac = 11; ClientAgent.IzlemeTuru(t0.AddSeconds(8));
+        Kontrol(i1a == "" && gorunen1 == "Yazdırılıyor" && satirlari(1) == "OK;", "izleyici: is kuyruktayken 'basildi' DENMEZ, cikinca denir", i1a + "|" + gorunen1 + "|" + satirlari(1));
+
+        ClientAgent.IzlemeyeAl(izAd[1], "Ofis Yazici", null, 11, t0); kuyrugaKoy(2, "Hata");
+        ClientAgent.IzlemeTuru(t0.AddSeconds(60)); string i2a = satirlari(2);
+        ClientAgent.IzlemeTuru(t0.AddSeconds(95)); ClientAgent.IzlemeTuru(t0.AddSeconds(200)); string i2b = satirlari(2);
+        var g2 = ClientAgent.GenelDurum(ClientAgent.IsListesi(50).Where(x => x.Dosya == izAd[1]).ToList(), "Ofis Yazici", null, true, "", DateTime.Now);
+        // ajan yeniden basladi: izleme diskten surer, yazici duzelince sonuc OK olur
+        ClientAgent.IzlemeyiYukle(t0.AddSeconds(210)); int kalanIz = ClientAgent.IzlenenKopya().Count;
+        sq = new List<string[]>(); sayac = 12; ClientAgent.IzlemeTuru(t0.AddSeconds(220));
+        var son2 = ClientAgent.IsListesi(50).Where(x => x.Dosya == izAd[1]).ToList();
+        Kontrol(i2a == "" && i2b == "HATA;" && g2[0] == "hata" && g2[1].Contains("Izleme 2"), "izleyici: takilan is BIR KEZ hata olarak bildirilir, pencerede ilk satirda gorunur", i2a + "|" + i2b + "|" + g2[1]);
+        Kontrol(kalanIz == 1 && satirlari(2) == "HATA;OK;" && son2.Count == 1 && son2[0].Durum == "Basıldı", "izleyici: ajan yeniden baslasa da izler; sonradan basilan is 'Basildi'ya doner (tek satir)", kalanIz + "|" + satirlari(2) + "|" + son2.Count);
+
+        ClientAgent.IzlemeyeAl(izAd[2], "Ofis Yazici", null, 12, t0); sq = new List<string[]>();
+        ClientAgent.IzlemeTuru(t0.AddSeconds(3)); string i3a = satirlari(3); ClientAgent.IzlemeTuru(t0.AddSeconds(14));
+        Kontrol(i3a == "" && satirlari(3) == "HATA;", "izleyici: kuyruktan SILINEN is 'basildi' sayilmaz", i3a + "|" + satirlari(3));
+
+        sayac = 0; ClientAgent.IzlemeyeAl(izAd[3], "Ofis Yazici", null, 0, t0); ClientAgent.IzlemeTuru(t0.AddSeconds(3));
+        Kontrol(satirlari(4) == "OK;", "izleyici: sayac tutmayan surucude is haksiz yere 'basilamadi' sayilmaz", satirlari(4));
+
+        // Uzun is: sayfalar ilerledigi surece 90 sn gecse de takilmis sayilmaz
+        sayac = 20; ClientAgent.IzlemeyeAl(izAd[4], "Ofis Yazici", null, 20, t0); kuyrugaKoy(5, "Yazdiriliyor");
+        for (int sn = 30; sn <= 300; sn += 30) { sq[0][3] = (sn / 10).ToString(); ClientAgent.IzlemeTuru(t0.AddSeconds(sn)); }
+        string i5a = satirlari(5); sq[0][1] = "Printed, Retained"; sayac = 21; ClientAgent.IzlemeTuru(t0.AddSeconds(305));
+        Kontrol(i5a == "" && satirlari(5) == "OK;", "izleyici: ilerleyen uzun is takildi SANILMAZ; 'belgeleri sakla' acikken de biter", i5a + "|" + satirlari(5));
+
+        // Ayni sonuc SUNUCUDA: takilan is once hata, basilinca Basildi
+        Db.Exec("INSERT INTO Jobs(Tarih,Kullanici,Makine,Belge,Sayfa,Dosya,Kagit,KB,Durum) VALUES(GETDATE(),'KUL6','OFIS-PC','Izleme 6',1,@f,'A4',1,'OK')", "@f", izAd[5]);
+        ClientAgent.IzlemeyeAl(izAd[5], "Ofis Yazici", "http://localhost:" + sunucuPort, 21, t0); kuyrugaKoy(6, "Hata");
+        Func<string> panelDurumu = () => { string h; using (var wc = new WebClient()) { wc.Proxy = null; wc.Encoding = Encoding.UTF8; h = wc.DownloadString("http://localhost:" + sunucuPort + "/isler?q=Izleme%206"); }
+            return h.Contains("Bas&#305;ld&#305;") ? "basildi" : h.Contains("Bas&#305;lamad&#305;") ? "basilamadi" : h.Contains("Teslim edildi") ? "teslim" : "?"; };
+        ClientAgent.IzlemeTuru(t0.AddSeconds(5)); string p1 = panelDurumu();
+        ClientAgent.IzlemeTuru(t0.AddSeconds(100)); string p2 = panelDurumu();
+        sq = new List<string[]>(); sayac = 22; ClientAgent.IzlemeTuru(t0.AddSeconds(120)); string p3 = panelDurumu();
+        Kontrol(p1 == "teslim" && p2 == "basilamadi" && p3 == "basildi", "SUNUCU PANELI istemciyle ayni sonucu gosterir: teslim -> basilamadi -> basildi", p1 + " -> " + p2 + " -> " + p3);
+        Db.Exec("DELETE FROM Jobs WHERE Dosya=@f", "@f", izAd[5]); foreach (var x in izAd) Db.Exec("DELETE FROM Printed WHERE Dosya=@f", "@f", x);
+        Kontrol(ClientAgent.IzlenenKopya().Count == 0, "izleyici: sonuclanan isler listeden duser", null);
+
+        Kontrol(ClientAgent.Tr("Sunucuya ulasilamiyor: baglanti YOK | YAZICI cevrimdisi") == "Sunucuya ulaşılamıyor: bağlantı YOK | YAZICI çevrimdışı"
+                && ClientAgent.Tr(@"C:\Print360\acik.log is") == @"C:\Print360\acik.log iş", "ekran metni Turkce harflerle gosterilir, dosya yolu degismez", ClientAgent.Tr(@"C:\Print360\acik.log is"));
 
         string[] kur = { "Ofis Yazici", "Ofis Yazici (Kopya 1)", "Ofis Yazici 2", "Depo (Copy 2)" };
         Kontrol(string.Join("|", ClientAgent.KopyaYazicilar("Ofis Yazici", kur).ToArray()) == "Ofis Yazici (Kopya 1)"

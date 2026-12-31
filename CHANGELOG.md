@@ -13,16 +13,23 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
 ## [Yayınlanmamış]
 
 ### Eklenenler
-- **İstemcinin Günlük ve Hatalar sekmelerine kopyala düğmesi eklendi.** "Gunlugu kopyala" ve
-  "Hatalari kopyala" sekmede görünen metni panoya kopyalar; bir kısım seçiliyse yalnız o kısmı.
-  Sunucu şifresi maskelenir. Metin seçiliyken otomatik yenileme seçimi artık silmez.
-- **İstemcinin Yazıcılar sekmesine "Sinama gonder" düğmesi eklendi.** Seçili yazıcıya bir sayfa basar ve
-  dört aşamayı ayrı ayrı gösterir: yazıcı görülüyor, iş Windows'a verildi, kuyruktan çıktı, Windows
-  "basıldı" saydı. Ardından kâğıdın çıkıp çıkmadığını sorar ve yanıta göre ne yapılacağını yazar.
+- **İstemci penceresi yenilendi.** Sol menü, "her şey yolunda mı, değilse ne yapmalıyım?" sorusunu
+  düz cümleyle yanıtlayan genel bakış, sunucu / yazıcı / son iş kartları, Türkçe harfler ve yüksek
+  çözünürlüklü ekran desteği (%125, %150…).
+- **"Sınama gönder" düğmesi eklendi.** Yazıcıya bir sayfa basar ve dört aşamayı ayrı ayrı gösterir:
+  yazıcı görülüyor, iş Windows'a verildi, kuyruktan çıktı, Windows "basıldı" saydı. Ardından kâğıdın
+  çıkıp çıkmadığını sorar ve yanıta göre ne yapılacağını yazar.
+- **Günlük ve Hatalar bölümlerine kopyala düğmesi eklendi.** Bir kısım seçiliyse yalnız o kısmı
+  kopyalar; sunucu şifresi maskelenir.
 
 ### Düzeltmeler
-- **"Yazdırıldı" bildirimi iş yazıcıya iletilmeden çıkıyordu.** Artık iş Windows kuyruğundan çıkınca
-  gösterilir. İş kuyruktan silinmiş ya da iptal edilmiş görünüyorsa bunun yerine uyarı verilir.
+- **"Basıldı" artık yalnız iş yazıcı kuyruğundan çıkınca yazılıyor.** Eskiden iş Windows'a verilir
+  verilmez sunucuya "basıldı" bildiriliyordu; yazıcı kapalı olsa da panel "Basıldı" gösteriyordu.
+  Artık istemci penceresi, bildirim, hata raporu ve sunucu paneli aynı sonucu gösterir. Takılan ya da
+  kuyruktan silinen iş "Basılamadı" olur; yazıcı düzelip iş basılınca "Basıldı"ya döner. İstemci bu
+  sırada yeniden başlasa da izleme sürer.
+- **Yazıcı listesinde seçim iki saniyede bir kayboluyordu.** Seçim ve kaydırma yeri artık korunuyor.
+- **"Adobe PDF" sanal yazıcı sayılıyor;** otomatik hedef olarak seçilmiyor.
 
 ---
 

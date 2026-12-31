@@ -1,4 +1,4 @@
-// ============================================================
+﻿// ============================================================
 //  Print360 Client - SUNUCU BAGLANTI ARACI
 //  Gelistirici : Omer CARNACAR
 //  Lisans      : GPL-3.0-or-later, acik kaynak (bkz. LICENSE, NOTICE)
@@ -139,10 +139,12 @@ static partial class ClientAgent
                 using (var fs = new FileStream(printedCsv, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 using (var sr = new StreamReader(fs))
                     tum = sr.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-                foreach (var s in tum.Skip(Math.Max(0, tum.Length - 8)))
+                // Ayni isin birden cok sonucu olabilir (takildi -> basildi): yalniz SONUNCUSU gecerli
+                var gorulen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int n = tum.Length - 1; n >= 0 && son.Count < 8; n--)
                 {
-                    var f = CsvAyir(s);
-                    if (f.Length >= 5) son.Add(f);
+                    var f = CsvAyir(tum[n]);
+                    if (f.Length >= 5 && gorulen.Add(f[2])) son.Insert(0, f);
                 }
             }
         }
@@ -172,7 +174,7 @@ static partial class ClientAgent
         try { kopyalar = KopyaYazicilar(sonYazici, System.Drawing.Printing.PrinterSettings.InstalledPrinters.Cast<string>()); } catch { }
         string kopyaNotu = kopyalar.Count == 0 ? "" : "AYNI YAZICI BIRDEN FAZLA KURULU: isler '" + sonYazici + "' yazicisina gidiyor, ayrica '"
             + string.Join("', '", kopyalar.ToArray()) + "' var. Yazici baska USB girisine takilinca Windows ikinci bir kopya kurar, eskisi"
-            + " calismayabilir. Print360 > Yazicilar'da ikisine de 'Sinama gonder' yapin; kagit cikani '1. SIRA yap' ile secin.";
+            + " calismayabilir. Print360 > Yazıcılar'da ikisine de 'Sınama gönder' yapın; kağıt çıkanı '1. sıra yap' ile seçin.";
         if (kopyaNotu.Length > 0) r.AppendLine("DIKKAT        : " + kopyaNotu);
 
         // SONUC: tek cumle
@@ -180,7 +182,11 @@ static partial class ClientAgent
         DateTime enSonZaman = DateTime.MinValue;
         if (enSon != null) DateTime.TryParse(enSon[0], out enSonZaman);
         string sonuc;
-        if (enSon != null && enSon[4].StartsWith("HATA", StringComparison.OrdinalIgnoreCase))
+        var suren = IzlenenKopya().Where(i => !i.Takildi).OrderByDescending(i => i.Baslangic).FirstOrDefault();
+        if (suren != null && suren.Baslangic >= enSonZaman)
+            sonuc = "SON IS SU ANDA YAZDIRILIYOR: " + GorunenBelgeAdi(suren.Dosya) + " -> '" + suren.Yazici + "', "
+                  + Math.Max(0, (int)(simdi - suren.Baslangic).TotalSeconds) + " sn'dir Windows kuyrugunda. Sonuc birazdan kesinlesir; raporu yenileyin.";
+        else if (enSon != null && enSon[4].StartsWith("HATA", StringComparison.OrdinalIgnoreCase))
             sonuc = "SON IS BASILAMADI (" + enSon[0] + ", " + GorunenBelgeAdi(enSon[2]) + ", yazici: " + enSon[3] + ") - NEDEN: "
                   + enSon[4].Substring(4).TrimStart(':', ' ');
         else if (winKuyruk.Count > 0)
@@ -199,7 +205,7 @@ static partial class ClientAgent
         else if (enSon[4] == "IPTAL")
             sonuc = "Son is IPTAL edildi (" + enSon[0] + ", " + GorunenBelgeAdi(enSon[2]) + "): yazici secim penceresinde secim yapilmadi.";
         else
-            sonuc = "Son is Windows'a verildi ve kuyruktan cikti (" + enSon[0] + ", " + GorunenBelgeAdi(enSon[2]) + ", yazici: " + enSon[3] + ")."
+            sonuc = "Son is BASILDI: Windows kuyrugundan cikti (" + enSon[0] + ", " + GorunenBelgeAdi(enSon[2]) + ", yazici: " + enSon[3] + ")."
                   + " Kagit cikmadiysa yaziciya bakin (dogru yazici mi, kagit/toner); yeni is gelmediyse sorun sunucu tarafindadir.";
         r.AppendLine("SONUC         : " + sonuc);
         if (son.Count > 0)
@@ -207,7 +213,7 @@ static partial class ClientAgent
             r.AppendLine("Son isler     :");
             foreach (var f in Enumerable.Reverse(son))
                 r.AppendLine("  " + f[0] + " | " + GorunenBelgeAdi(f[2]) + " | " + f[3] + " | "
-                             + (f[4] == "OK" ? "Windows'a verildi" : f[4] == "IPTAL" ? "iptal" : "BASILAMADI: " + f[4].Substring(Math.Min(4, f[4].Length)).TrimStart(':', ' ')));
+                             + (f[4] == "OK" ? "basildi" : f[4] == "IPTAL" ? "iptal" : "BASILAMADI: " + f[4].Substring(Math.Min(4, f[4].Length)).TrimStart(':', ' ')));
         }
         return r.ToString();
     }
@@ -271,55 +277,44 @@ static partial class ClientAgent
                 if (s.Length > 0) { Clipboard.SetText(s); ok = true; }
             }
             catch (Exception ex) { Log("Panoya kopyalanamadi (" + etiket + "): " + Ortak.HataDetayi(ex)); }
-            dugme.Text = ok ? "Kopyalandi" : "Kopyalanamadi";
+            dugme.Text = ok ? "Kopyalandı" : "Kopyalanamadı";
             var t = new System.Windows.Forms.Timer { Interval = 2500 };
             t.Tick += delegate { t.Dispose(); if (!dugme.IsDisposed) dugme.Text = etiket; };
             t.Start();
         };
     }
 
-    // Sekmenin ustundeki ince cubuk: aciklama + kopyala dugmesi
-    static Panel KopyalaCubugu(TextBox kutu, string etiket, string aciklama)
-    {
-        var p = new Panel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(6, 5, 6, 5) };
-        var b = new Button { Dock = DockStyle.Right, Width = 140 };
-        KopyalaBagla(b, kutu, etiket);
-        p.Controls.Add(new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.Gray,
-                                   Text = aciklama + " Bir kismini secerseniz yalniz o kisim kopyalanir." });
-        p.Controls.Add(b);
-        return p;
-    }
-
     class HataRaporuFormu : Form
     {
         readonly TextBox metin = new TextBox();
-        readonly Button btnKopyala = new Button(), btnYenile = new Button(), btnKapat = new Button();
+        readonly Button btnKopyala = new Dugme("Panoya kopyala", true), btnYenile = new Dugme("Yenile"), btnKapat = new Dugme("Kapat");
 
         public HataRaporuFormu()
         {
             Text = "Print360 - Hata raporu";
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(780, 520);
-            MinimumSize = new Size(520, 320);
+            MinimumSize = new Size(520, 320); Font = Tema.Yazi(9f); BackColor = Tema.Zemin;
             try { Icon = SimgeYukle(); } catch { }
 
-            var bilgi = new Label { Text = "Destege gonderilecek rapor asagidadir. Paylasmadan once okuyabilir, "
-                                         + "gerekirse yalniz bir kismini secip kopyalayabilirsiniz. Sifreler maskelidir.",
+            var bilgi = new Label { Text = "Desteğe gönderilecek rapor aşağıdadır. Paylaşmadan önce okuyabilir, "
+                                         + "gerekirse yalnız bir kısmını seçip kopyalayabilirsiniz. Şifreler maskelidir.",
                                     AutoSize = false, Dock = DockStyle.Top, Height = 40, Padding = new Padding(10, 8, 10, 0) };
             metin.Multiline = true; metin.ReadOnly = true; metin.WordWrap = false;
             metin.ScrollBars = ScrollBars.Both; metin.Dock = DockStyle.Fill;
-            metin.Font = new Font("Consolas", 9f);
+            metin.Font = Tema.Yazi(9f, FontStyle.Regular, "Consolas"); metin.BorderStyle = BorderStyle.FixedSingle;
             metin.BackColor = SystemColors.Window;
 
             var alt = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, FlowDirection = FlowDirection.RightToLeft,
                                             Padding = new Padding(8, 8, 8, 0) };
-            btnKapat.Text = "Kapat"; btnKapat.Width = 100; btnKapat.Click += delegate { Close(); };
-            btnKopyala.Width = 130; KopyalaBagla(btnKopyala, metin, "Panoya kopyala");
-            btnYenile.Text = "Yenile"; btnYenile.Width = 100; btnYenile.Click += delegate { Yenile(); };
+            btnKapat.Click += delegate { Close(); };
+            KopyalaBagla(btnKopyala, metin, "Panoya kopyala");
+            btnYenile.Click += delegate { Yenile(); };
             alt.Controls.Add(btnKapat); alt.Controls.Add(btnKopyala); alt.Controls.Add(btnYenile);
 
             Controls.Add(metin); Controls.Add(bilgi); Controls.Add(alt);
             CancelButton = btnKapat;
+            Tema.Uygula(this);
         }
 
         public void Yenile()
@@ -451,19 +446,19 @@ static partial class ClientAgent
         string pdf = null;
         try
         {
-            if (SanalYazici(yazici)) { adim("[HATA] '" + yazici + "' sanal bir yazici; kagit cikarmaz. Gercek yaziciyi secin."); return false; }
+            if (SanalYazici(yazici)) { adim("[HATA] '" + yazici + "' sanal bir yazıcı; kağıt çıkarmaz. Gerçek yazıcıyı seçin."); return false; }
             string[] b = YaziciBilgisiOku(yazici);
-            if (b == null) { adim("[HATA] 1/4 YAZICI GORULMUYOR: Windows'ta '" + yazici + "' adli yazici yok."); return false; }
-            adim("[OK] 1/4 YAZICI GORULUYOR: '" + yazici + "' | baglanti noktasi: " + b[0]
-                 + (b[1].Length > 0 ? " | DIKKAT, yazici sorun bildiriyor: " + b[1] : " | yazici sorun bildirmiyor"));
+            if (b == null) { adim("[HATA] 1/4 Yazıcı görülmüyor: Windows'ta '" + yazici + "' adlı yazıcı yok."); return false; }
+            adim("[OK] 1/4 Yazıcı görülüyor: '" + yazici + "' | bağlantı noktası: " + b[0]
+                 + (b[1].Length > 0 ? " | DİKKAT, yazıcı sorun bildiriyor: " + Tr(b[1]) : " | yazıcı sorun bildirmiyor"));
 
             int once = SayacOku(yazici);
             string ad = "Print360-Sinama-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".pdf";
             pdf = Path.Combine(Path.GetTempPath(), ad);
             File.WriteAllBytes(pdf, SinamaPdf(yazici, b[0], DateTime.Now));
             string hata = SinamaMotoru(yazici, pdf);
-            if (hata != null) { adim("[HATA] 2/4 WINDOWS'A VERILEMEDI: " + hata); return false; }
-            adim("[OK] 2/4 WINDOWS'A VERILDI: sinama sayfasi yazdirma kuyruguna girdi");
+            if (hata != null) { adim("[HATA] 2/4 Windows'a verilemedi: " + Tr(hata)); return false; }
+            adim("[OK] 2/4 Windows'a verildi: sınama sayfası yazdırma kuyruğuna girdi");
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
             List<string[]> kalan;
@@ -475,24 +470,24 @@ static partial class ClientAgent
             }
             if (kalan != null && kalan.Count > 0)
             {
-                adim("[HATA] 3/4 KUYRUKTA TAKILDI: " + (int)sw.Elapsed.TotalSeconds + " sn gecti, sayfa hala bekliyor (durum: " + kalan[0][1]
-                     + "). Yazici kapali, kablosu cikik ya da bu kurulum eski bir baglanti noktasina bagli olabilir. Kuyruktaki isi silmeyi unutmayin.");
+                adim("[HATA] 3/4 Kuyrukta takıldı: " + (int)sw.Elapsed.TotalSeconds + " sn geçti, sayfa hâlâ bekliyor (durum: " + kalan[0][1]
+                     + "). Yazıcı kapalı, kablosu çıkık ya da bu kurulum eski bir bağlantı noktasına bağlı olabilir. Kuyruktaki işi silmeyi unutmayın.");
                 return false;
             }
-            adim(kalan == null ? "[?] 3/4 KUYRUK OKUNAMADI: sayfanin kuyruktan ciktigi dogrulanamadi"
-                               : "[OK] 3/4 KUYRUKTAN CIKTI (" + (int)sw.Elapsed.TotalSeconds + " sn)");
+            adim(kalan == null ? "[?] 3/4 Kuyruk okunamadı: sayfanın kuyruktan çıktığı doğrulanamadı"
+                               : "[OK] 3/4 Kuyruktan çıktı (" + (int)sw.Elapsed.TotalSeconds + " sn)");
 
             bool? saydi = SayacArtti(yazici, once, 3000);
-            if (saydi == false)
+            if (saydi == false && once > 0)   // sayac bu yazicida calisiyor ama artmadi
             {
-                adim("[HATA] 4/4 WINDOWS 'BASILDI' SAYMADI: is kuyruktan silinmis ya da iptal edilmis olabilir.");
+                adim("[HATA] 4/4 Windows 'basıldı' saymadı: iş kuyruktan silinmiş ya da iptal edilmiş olabilir.");
                 return false;
             }
-            adim(saydi == true ? "[OK] 4/4 WINDOWS 'BASILDI' SAYDI: veri yaziciya gonderildi"
-                               : "[?] 4/4 Bu yazicida basilan is sayaci okunamiyor; kagida bakarak dogrulayin");
+            adim(saydi == true ? "[OK] 4/4 Windows 'basıldı' saydı: veri yazıcıya gönderildi"
+                               : "[?] 4/4 Windows bu yazıcıda basılan işi saymıyor; kağıda bakarak doğrulayın");
             return true;
         }
-        catch (Exception ex) { adim("[HATA] Sinama tamamlanamadi: " + Ortak.HataDetayi(ex)); return false; }
+        catch (Exception ex) { adim("[HATA] Sınama tamamlanamadı: " + Ortak.HataDetayi(ex)); return false; }
         finally { try { if (pdf != null) File.Delete(pdf); } catch { } }
     }
 
@@ -500,15 +495,15 @@ static partial class ClientAgent
     internal static string SinamaYorumu(string yazici, bool kagitCikti, bool iletildi, string birinciSira, List<string> kopyalar)
     {
         if (kagitCikti)
-            return "BU YAZICI CALISIYOR. " + (yazici.Equals(birinciSira ?? "", StringComparison.OrdinalIgnoreCase)
-                ? "Print360 isleri zaten bu yaziciya gonderiyor."
-                : "Print360'in 1. sirasindaki yazici bu DEGIL (" + (string.IsNullOrEmpty(birinciSira) ? "secim yapilmamis" : "'" + birinciSira + "'")
-                  + "). Isler buraya gelsin istiyorsaniz bu yaziciyi secip '1. SIRA yap' dugmesine basin.");
+            return "Bu yazıcı çalışıyor. " + (yazici.Equals(birinciSira ?? "", StringComparison.OrdinalIgnoreCase)
+                ? "Print360 işleri zaten bu yazıcıya gönderiyor."
+                : "Print360'ın 1. sırasındaki yazıcı bu değil (" + (string.IsNullOrEmpty(birinciSira) ? "seçim yapılmamış" : "'" + birinciSira + "'")
+                  + "). İşler buraya gelsin istiyorsanız Yazıcılar bölümünde bu yazıcıyı seçip '1. sıra yap' düğmesine basın.");
         if (kopyalar.Count > 0)
-            return "KAGIT CIKMADI. Ayni yazicinin baska bir kurulumu var: '" + string.Join("', '", kopyalar.ToArray())
-                 + "'. Ona da 'Sinama gonder' yapin; kagit cikani '1. SIRA yap' ile secin.";
-        return iletildi ? "KAGIT CIKMADI, ama veri bu yaziciya gonderildi: dogru yazicinin basinda misiniz, kagit/toner var mi, ekraninda hata var mi, surucu dogru mu?"
-                        : "KAGIT CIKMADI. Yukaridaki [HATA] satiri nedeni gosteriyor; yaziciyi ve baglantisini duzeltip yeniden deneyin.";
+            return "Kağıt çıkmadı. Aynı yazıcının başka bir kurulumu var: '" + string.Join("', '", kopyalar.ToArray())
+                 + "'. Ona da 'Sınama gönder' yapın; kağıt çıkanı '1. sıra yap' ile seçin.";
+        return iletildi ? "Kağıt çıkmadı ama veri bu yazıcıya gönderildi: doğru yazıcının başında mısınız, kağıt/toner var mı, ekranında hata var mı, sürücü doğru mu?"
+                        : "Kağıt çıkmadı. Yukarıdaki [HATA] satırı nedeni gösteriyor; yazıcıyı ve bağlantısını düzeltip yeniden deneyin.";
     }
 
     class SinamaFormu : Form
@@ -516,33 +511,34 @@ static partial class ClientAgent
         readonly string yazici;
         readonly TextBox metin = new TextBox();
         readonly Label soru = new Label();
-        readonly Button evet = new Button(), hayir = new Button(), kapat = new Button();
+        readonly Button evet = new Dugme("Evet, kağıt çıktı", true), hayir = new Dugme("Hayır, çıkmadı"), kapat = new Dugme("Kapat");
         bool iletildi;
 
         public SinamaFormu(string yaziciAdi)
         {
             yazici = yaziciAdi;
-            Text = "Print360 - Sinama: " + yazici;
+            Text = "Print360 – Sınama: " + yazici; Font = Tema.Yazi(9f); BackColor = Tema.Zemin;
             StartPosition = FormStartPosition.CenterParent;
             ClientSize = new Size(700, 340); MinimumSize = new Size(560, 300);
             ShowInTaskbar = false;
             try { Icon = SimgeYukle(); } catch { }
 
             metin.Multiline = true; metin.ReadOnly = true; metin.ScrollBars = ScrollBars.Vertical;
-            metin.Dock = DockStyle.Fill; metin.BackColor = SystemColors.Window; metin.Font = new Font("Segoe UI", 10f);
+            metin.Dock = DockStyle.Fill; metin.BackColor = SystemColors.Window; metin.Font = Tema.Yazi(10f); metin.BorderStyle = BorderStyle.FixedSingle;
 
             soru.Dock = DockStyle.Bottom; soru.Height = 34; soru.Padding = new Padding(10, 8, 10, 0);
-            soru.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
-            soru.Text = "Sinama suruyor, bekleyin...";
+            soru.Font = Tema.Yazi(10f, FontStyle.Bold);
+            soru.Text = "Sınama sürüyor, bekleyin...";
 
             var alt = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, Padding = new Padding(8, 6, 8, 0) };
-            evet.Text = "Evet, kagit cikti"; evet.Width = 150; evet.Height = 28; evet.Click += delegate { Yanit(true); };
-            hayir.Text = "Hayir, cikmadi"; hayir.Width = 150; hayir.Height = 28; hayir.Click += delegate { Yanit(false); };
-            kapat.Text = "Kapat"; kapat.Width = 100; kapat.Height = 28; kapat.Click += delegate { Close(); };
+            evet.Click += delegate { Yanit(true); };
+            hayir.Click += delegate { Yanit(false); };
+            kapat.Click += delegate { Close(); };
             evet.Enabled = hayir.Enabled = false;
             alt.Controls.Add(evet); alt.Controls.Add(hayir); alt.Controls.Add(kapat);
             Controls.Add(metin); Controls.Add(soru); Controls.Add(alt);
             CancelButton = kapat;
+            Tema.Uygula(this);
         }
 
         protected override void OnShown(EventArgs e)
@@ -554,7 +550,7 @@ static partial class ClientAgent
                 Arayuz(delegate
                 {
                     iletildi = ok;
-                    soru.Text = "Yazicidan kagit cikti mi?";
+                    soru.Text = "Yazıcıdan kağıt çıktı mı?";
                     evet.Enabled = hayir.Enabled = true;
                 });
             });
@@ -574,7 +570,7 @@ static partial class ClientAgent
             string y = SinamaYorumu(yazici, cikti, iletildi, sira.Count > 0 ? sira[0] : "", kopya);
             Log("SINAMA SONUCU: '" + yazici + "' | kullanici: " + (cikti ? "KAGIT CIKTI" : "KAGIT CIKMADI"));
             metin.AppendText(">> " + y + "\r\n");
-            soru.Text = cikti ? "Yazici calisiyor." : "Kagit cikmadi.";
+            soru.Text = cikti ? "Yazıcı çalışıyor." : "Kağıt çıkmadı.";
         }
     }
 
@@ -595,7 +591,7 @@ static partial class ClientAgent
     {
         readonly TextBox txtAdres = new TextBox(), txtPort = new TextBox();
         readonly CheckBox chkTam = new CheckBox(), chkSorma = new CheckBox();
-        readonly Button btnTara = new Button(), btnBaglan = new Button(), btnKapat = new Button();
+        readonly Button btnTara = new Dugme("Tara"), btnBaglan = new Dugme("Bağlan ve kaydet", true), btnKapat = new Dugme("Kapat");
         readonly ListBox liste = new ListBox();
         readonly ProgressBar bar = new ProgressBar();
         readonly Label lblDurum = new Label();
@@ -605,36 +601,37 @@ static partial class ClientAgent
         public BaglantiFormu(bool otomatik)
         {
             this.otomatik = otomatik;
-            Text = "Print360 - Sunucu Baglantisi";
+            Text = "Print360 – Sunucu bağlantısı"; Font = Tema.Yazi(9f); BackColor = Tema.Zemin;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false; MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(520, 410);
             try { Icon = SimgeYukle(); } catch { }
 
-            var bilgi = new Label { Text = "Print360 sunucusu ve portu otomatik taranir. Bulunamazsa adresi ve portu asagiya yazip "
-                                         + "\"Baglan ve kaydet\" deyin. Buradaki port RDP portu DEGIL, Print360 panel portudur." };
+            var bilgi = new Label { Text = "Print360 sunucusu ve portu otomatik taranır. Bulunamazsa adresi ve portu aşağıya yazıp "
+                                         + "\"Bağlan ve kaydet\" deyin. Buradaki port RDP portu değil, Print360 panel portudur." };
             bilgi.SetBounds(14, 12, 492, 34);
-            var lblA = new Label { Text = "Sunucu adresi (bos = tumunu tara):" };
+            var lblA = new Label { Text = "Sunucu adresi (boş = tümünü tara):" };
             lblA.SetBounds(14, 54, 300, 18);
             txtAdres.SetBounds(14, 74, 360, 24);
-            var lblP = new Label { Text = "Port (bos = tara):" };
+            var lblP = new Label { Text = "Port (boş = tara):" };
             lblP.SetBounds(386, 54, 120, 18);
             txtPort.SetBounds(386, 74, 120, 24);
-            chkTam.Text = "Bulunamazsa tum portlari tara (makine basina yaklasik 2,5 dk)";
+            chkTam.Text = "Bulunamazsa tüm portları tara (makine başına yaklaşık 2,5 dk)";
             chkTam.Checked = true;
             chkTam.SetBounds(14, 104, 492, 22);
-            btnTara.Text = "Tara"; btnTara.SetBounds(14, 132, 100, 30);
-            btnBaglan.Text = "Baglan ve kaydet"; btnBaglan.SetBounds(122, 132, 140, 30);
+            btnTara.SetBounds(14, 132, 100, 30);
+            btnBaglan.SetBounds(122, 132, 140, 30);
             bar.SetBounds(14, 172, 492, 16);
             lblDurum.SetBounds(14, 192, 492, 36);
             var lblL = new Label { Text = "Bulunan sunucular:" };
             lblL.SetBounds(14, 232, 300, 18);
             liste.SetBounds(14, 252, 492, 90);
-            chkSorma.Text = "Acilista bu pencereyi bir daha acma";
+            chkSorma.Text = "Açılışta bu pencereyi bir daha açma";
             chkSorma.SetBounds(14, 370, 330, 24);
-            btnKapat.Text = "Kapat"; btnKapat.SetBounds(406, 366, 100, 30);
+            btnKapat.SetBounds(406, 366, 100, 30);
             Controls.AddRange(new Control[] { bilgi, lblA, txtAdres, lblP, txtPort, chkTam, btnTara, btnBaglan, bar, lblDurum, lblL, liste, chkSorma, btnKapat });
+            Tema.Uygula(this);
 
             try
             {
@@ -687,9 +684,9 @@ static partial class ClientAgent
                     btnTara.Text = "Tara"; btnTara.Enabled = true;
                     bar.Style = ProgressBarStyle.Blocks; bar.Value = 0;
                     if (iptal) lblDurum.Text = "Tarama durduruldu.";
-                    else if (bulunan == 0) lblDurum.Text = "Print360 sunucusu bulunamadi. Sunucunun acik oldugunu kontrol edin ya da adresi ve portu elle yazip \"Baglan ve kaydet\" deyin.";
+                    else if (bulunan == 0) lblDurum.Text = "Print360 sunucusu bulunamadı. Sunucunun açık olduğunu kontrol edin ya da adresi ve portu elle yazıp \"Bağlan ve kaydet\" deyin.";
                     else if (bulunan == 1 && otomatik) Kaydet(sonuc);
-                    else lblDurum.Text = bulunan + " sunucu bulundu. Listeden secip \"Baglan ve kaydet\" deyin.";
+                    else lblDurum.Text = bulunan + " sunucu bulundu. Listeden seçip \"Bağlan ve kaydet\" deyin.";
                 });
             }) { IsBackground = true }.Start();
         }
@@ -716,14 +713,14 @@ static partial class ClientAgent
             var hedefler = dogrudan.Concat(tailscale).Concat(vpnAgi).Distinct().ToList();
             if (hedefler.Count == 0)
             {
-                Durum("Taranacak makine yok: RDP oturumu ya da VPN gorunmuyor. Sunucu adresini yazin.");
+                Durum("Taranacak makine yok: RDP oturumu ya da VPN görünmüyor. Sunucu adresini yazın.");
                 return 0;
             }
             var bulunan = new List<string>();
             int tek;
             var portlar = int.TryParse(portMetin, out tek) ? new List<int> { tek }
                         : RdpAlgilama.HizliPortlar(RdpAlgilama.GecerliPort(cfg.ContainsKey("Port") ? cfg["Port"] : "", rdp));
-            Durum(hedefler.Count + " makinede " + portlar.Count + " port taraniyor...");
+            Durum(hedefler.Count + " makinede " + portlar.Count + " port taranıyor...");
             foreach (var u in HizliTara(hedefler, portlar, () => iptal)) { bulunan.Add(u); Bulundu(u); }
 
             if (bulunan.Count == 0 && tam && !iptal && !int.TryParse(portMetin, out tek))
@@ -734,10 +731,10 @@ static partial class ClientAgent
                 {
                     if (iptal) break;
                     string hh = h;
-                    Durum(hh + ": tum portlar taraniyor...");
+                    Durum(hh + ": tüm portlar taranıyor...");
                     Arayuzde(delegate { bar.Value = 0; });
                     string u = HostTara(hh, Enumerable.Range(1, 65535), () => iptal,
-                        n => Arayuzde(delegate { bar.Value = Math.Min(n, 65535); lblDurum.Text = hh + ": tum portlar taraniyor (" + n + " / 65535)"; }));
+                        n => Arayuzde(delegate { bar.Value = Math.Min(n, 65535); lblDurum.Text = hh + ": tüm portlar taranıyor (" + n + " / 65535)"; }));
                     if (u != null) { bulunan.Add(u); Bulundu(u); break; }
                 }
             }
@@ -753,24 +750,24 @@ static partial class ClientAgent
             if (!RdpAlgilama.AdresAyir(txtAdres.Text, out host, out adresPort))
             {
                 if (secili != null) { Kaydet(secili); return; }
-                MessageBox.Show(this, "Sunucu adresini yazin ya da once tarayin.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "Sunucu adresini yazın ya da önce tarayın.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             string pm = txtPort.Text.Trim().Length > 0 ? txtPort.Text.Trim() : adresPort;
             int port = 0;
             if (pm.Length > 0 && (!int.TryParse(pm, out port) || port < 1 || port > 65535))
             {
-                MessageBox.Show(this, "Port 1-65535 arasinda bir sayi olmali.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, "Port 1-65535 arasında bir sayı olmalı.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             if (port > 0 && RdpPortlari().Contains(port))
             {
-                MessageBox.Show(this, port + " bu bilgisayarin kullandigi bir RDP portu. Buraya Print360 panel portu yazilmalidir "
-                    + "(varsayilan 8443). Bilmiyorsaniz portu bos birakin, taransin.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, port + " bu bilgisayarın kullandığı bir RDP portu. Buraya Print360 panel portu yazılmalıdır "
+                    + "(varsayılan 8443). Bilmiyorsanız portu boş bırakın, taransın.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             btnBaglan.Enabled = false;
-            Durum("Baglanti deneniyor: " + host + (port > 0 ? ":" + port : "") + " ...");
+            Durum("Bağlantı deneniyor: " + host + (port > 0 ? ":" + port : "") + " ...");
             int p = port; string h = host;
             new Thread(delegate ()
             {
@@ -781,8 +778,8 @@ static partial class ClientAgent
                 {
                     btnBaglan.Enabled = true;
                     if (url != null) { Kaydet(url); return; }
-                    if (p == 0) { lblDurum.Text = h + " uzerinde Print360 bulunamadi. Portu yazin ya da \"Tara\" ile tum portlara baktirin."; return; }
-                    var c = MessageBox.Show(this, h + ":" + p + " Print360 olarak yanit vermedi (kapali, engelli ya da baska bir servis).\r\n\r\nYine de kaydedilsin mi?",
+                    if (p == 0) { lblDurum.Text = h + " üzerinde Print360 bulunamadı. Portu yazın ya da \"Tara\" ile tüm portlara baktırın."; return; }
+                    var c = MessageBox.Show(this, h + ":" + p + " Print360 olarak yanıt vermedi (kapalı, engelli ya da başka bir servis).\r\n\r\nYine de kaydedilsin mi?",
                                             Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                     if (c == DialogResult.Yes) Kaydet("https://" + h + ":" + p);
                     else lblDurum.Text = "Kaydedilmedi.";
@@ -795,7 +792,7 @@ static partial class ClientAgent
             try
             {
                 BaglantiKaydet(url);
-                lblDurum.Text = "Kaydedildi: " + url + ". Istemci bu adrese baglaniyor; durum penceresinden izleyebilirsiniz.";
+                lblDurum.Text = "Kaydedildi: " + url + ". İstemci bu adrese bağlanıyor; ana pencereden izleyebilirsiniz.";
             }
             catch (Exception ex)
             {

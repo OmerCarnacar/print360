@@ -1,4 +1,4 @@
-// ============================================================
+﻿// ============================================================
 //  Print360 - ISTEMCI TANI PAKETI ve HATA AYIKLAMA MODU
 //  Gelistirici : Omer CARNACAR  <omer.carnacar@outlook.com.tr>
 //  Lisans      : GPL-3.0-or-later, acik kaynak (bkz. LICENSE, NOTICE)
@@ -50,7 +50,7 @@ static partial class ClientAgent
     {
         bool ac = !Ortak.HataAyiklamaAcik();
         string hata = Ortak.HataAyiklamaAyarla(ac, TimeSpan.FromHours(24));
-        if (hata != null) { Log("Hata ayiklama modu degistirilemedi: " + hata); Bildir("Hata ayiklama", "Degistirilemedi: " + hata, false); return; }
+        if (hata != null) { Log("Hata ayiklama modu degistirilemedi: " + hata); Bildir("Hata ayıklama", "Değiştirilemedi: " + hata, false); return; }
         if (ac)
         {
             Log("=== HATA AYIKLAMA MODU ACILDI (24 saat; bitis " + Ortak.HataAyiklamaBitisi().ToString("yyyy-MM-dd HH:mm") + ") ===");
@@ -59,12 +59,12 @@ static partial class ClientAgent
                 try { foreach (var satir in TaniRaporu(false).Split('\n')) if (satir.Trim().Length > 0) Log("[AYRINTI] " + satir.TrimEnd('\r')); }
                 catch (Exception ex) { Log("Ortam ozeti alinamadi: " + Ortak.HataDetayi(ex)); }
             }) { IsBackground = true }.Start();
-            Bildir("Hata ayiklama modu ACIK", "24 saat boyunca her adim ayrintili kaydedilir. Sorunu tekrarlayin, sonra 'Tani paketi olustur'.", true);
+            Bildir("Hata ayıklama modu açık", "24 saat boyunca her adım ayrıntılı kaydedilir. Sorunu tekrarlayın, sonra 'Tanı paketi oluştur' deyin.", true);
         }
         else
         {
             Log("=== HATA AYIKLAMA MODU KAPATILDI ===");
-            Bildir("Hata ayiklama modu kapali", "Gunluk olagan ayrintiya dondu.", true);
+            Bildir("Hata ayıklama modu kapalı", "Günlük olağan ayrıntıya döndü.", true);
         }
     }
 

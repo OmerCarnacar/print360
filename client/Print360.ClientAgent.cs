@@ -279,7 +279,7 @@ static partial class ClientAgent
             if (!ok) return;
             if (!ilkDurum && (DateTime.Now - sonBaglantiBildirimi).TotalMinutes < 10) return;
             sonBaglantiBildirimi = DateTime.Now;
-            Bildir("Baglandi", kisaBilgi, true);
+            Bildir("Bağlandı", kisaBilgi, true);
         }
         catch { }
     }
@@ -476,6 +476,7 @@ static partial class ClientAgent
     [STAThread]
     static void Main()
     {
+        Tema.Hazirla();   // ilk pencereden once: yuksek cozunurluklu ekranda bulaniklik olmasin
         TlsHazirla();
         // TANI PAKETI (komut satiri): ajan calisiyor olsa da calisir.
         //   Print360.ClientAgent.exe --tani            -> masaustune zip, sonunda yolunu gosterir
@@ -532,6 +533,7 @@ static partial class ClientAgent
             new Thread(SunucuAramaDongusu) { IsBackground = true }.Start();     // VPN'de sunucu ara
             new Thread(HeartbeatLoop) { IsBackground = true }.Start();
             new Thread(JobPollLoop) { IsBackground = true }.Start();
+            new Thread(KuyrukIzlemeDongusu) { IsBackground = true }.Start();    // isin sonucunu kesinlestirir
             new Thread(UpdateLoop) { IsBackground = true }.Start();
 
             // Arayuz (tepsi simgesi + durum penceresi). Print360.ini'de Arayuz=0 ise
@@ -701,7 +703,7 @@ static partial class ClientAgent
                 sorun++;
             }
             if (sorun > 0)
-                Bildir("Print360 klasor sorunu", sorun + " sorun bulundu; ayrinti: C:\\Print360\\logs\\client.log", false);
+                Bildir("Klasör sorunu", sorun + " sorun bulundu; ayrıntı: C:\\Print360\\logs\\client.log", false);
         }
         catch (Exception ex) { Log("Klasor denetimi yapilamadi: " + Ortak.HataDetayi(ex)); }
 
@@ -806,7 +808,7 @@ static partial class ClientAgent
 
     const int KUYRUK_IZLEME_SN = 90;
 
-    // Windows yazdirma kuyrugundaki isler: { belge, durum, bekleme (dk) }. Okunamazsa null
+    // Windows yazdirma kuyrugundaki isler: { belge, durum, bekleme (dk), basilan sayfa }. Okunamazsa null
     // (bos liste DEGIL: "kuyrukta is yok" ile "bakamadim" karismasin).
     internal static List<string[]> WindowsKuyrugu(string yazici)
     {
@@ -814,7 +816,7 @@ static partial class ClientAgent
         if (string.IsNullOrEmpty(yazici)) return l;
         try
         {
-            using (var js = new System.Management.ManagementObjectSearcher("SELECT Name, Document, JobStatus, Status, TimeSubmitted FROM Win32_PrintJob"))
+            using (var js = new System.Management.ManagementObjectSearcher("SELECT Name, Document, JobStatus, Status, TimeSubmitted, PagesPrinted FROM Win32_PrintJob"))
                 foreach (System.Management.ManagementObject j in js.Get())
                 {
                     string n = Convert.ToString(j["Name"]);
@@ -824,7 +826,7 @@ static partial class ClientAgent
                     if (durum.Length == 0) durum = (Convert.ToString(j["Status"]) ?? "").Trim();
                     int dk = 0;
                     try { dk = (int)(DateTime.Now - System.Management.ManagementDateTimeConverter.ToDateTime(Convert.ToString(j["TimeSubmitted"]))).TotalMinutes; } catch { }
-                    l.Add(new[] { Convert.ToString(j["Document"]) ?? "", durum.Length > 0 ? durum : "bekliyor", Math.Max(0, dk).ToString() });
+                    l.Add(new[] { Convert.ToString(j["Document"]) ?? "", durum.Length > 0 ? durum : "bekliyor", Math.Max(0, dk).ToString(), Convert.ToString(j["PagesPrinted"]) });
                 }
         }
         catch (Exception ex) { Ayr("Windows kuyrugu okunamadi: " + ex.Message); return null; }
@@ -1069,71 +1071,11 @@ static partial class ClientAgent
             return;
         }
 
+        // Sonuc (basildi / takildi / silindi) burada DEGIL, Kuyruk Izleyici'de kesinlesir
+        IzlemeyeAl(fname, hedef, IsKaynagi(fname), sayacOnce, DateTime.Now);
         IsiKaldir(file, Path.Combine(doneDir, fname));
         Adim(6, "WINDOWS'A VERILDI", fname,
-             "is Windows yazdirma kuyruguna verildi (yazicidan ciktigi 90 sn izlenir); dosya 'done' klasorune tasindi");
-        RecordPrinted(fname, YerelEtiket(hedef));
-        Adim(7, "RAPORLANDI", GorunenBelgeAdi(fname),
-             "sunucuya 'basildi' bildirildi; panelde sayaclara islenir");
-        Log("Windows'a verildi: " + fname + " -> " + hedef + " (yazicidan ciktigi izleniyor)");
-        // Is Windows kuyruguna verildi; yazicidan CIKTI MI izlenir. Eskiden yalniz 1,5 sn sonra
-        // yazici durumuna bir kez bakiliyordu: yazici "hata" gostermeden is kuyrukta bekleyince
-        // (kapali/ag yazicisinin adresi degismis/surucu takili) gunlukte "BASILDI" yaziyor,
-        // kagit ise hic cikmiyordu. ARKA PLANDA: siradaki isi geciktirmesin.
-        string arkaHedef = hedef, arkaAd = fname;
-        ThreadPool.QueueUserWorkItem(delegate
-        {
-            try
-            {
-                Thread.Sleep(1500);
-                string sonra = YaziciAnlikDurum(arkaHedef);
-                lock (yaziciDurumOnbellek) yaziciDurumOnbellek[arkaHedef] = new object[] { sonra, DateTime.Now };
-                if (sonra != null)
-                {
-                    Log("UYARI: CIKTI WINDOWS KUYRUGUNDA BEKLIYOR: " + arkaAd + " -> '" + arkaHedef + "' | " + sonra);
-                    Bildir("Cikti bekliyor", "Yazici: " + arkaHedef + "\r\n" + sonra, false);
-                }
-                var sw = Stopwatch.StartNew();
-                List<string[]> kalan = null;
-                while (sw.Elapsed.TotalSeconds < KUYRUK_IZLEME_SN)
-                {
-                    kalan = KuyruktakiIs(WindowsKuyrugu(arkaHedef), arkaAd);
-                    if (kalan == null || kalan.Count == 0) break;
-                    Thread.Sleep(5000);
-                }
-                if (kalan != null && kalan.Count > 0)
-                {
-                    string m = KuyrukTakildiMesaji(arkaAd, arkaHedef, WindowsKuyrugu(arkaHedef), (int)sw.Elapsed.TotalSeconds);
-                    Log(m);
-                    Bildir("Cikti yazicidan cikmadi", GorunenBelgeAdi(arkaAd) + "\r\nYazici: " + arkaHedef
-                           + "\r\nIs Windows kuyrugunda bekliyor; yaziciyi ve kuyrugunu kontrol edin.", false);
-                }
-                else
-                {
-                    // Bildirim ancak BURADA: is kuyruktan cikmadan "yazdirildi" denmez
-                    bool? saydi = kalan == null ? null : SayacArtti(arkaHedef, sayacOnce, 3000);
-                    string belge = GorunenBelgeAdi(arkaAd);
-                    if (kalan == null)
-                    {
-                        Log("DOGRULANAMADI: '" + belge + "' Windows'a verildi ama kuyruk okunamadi -> " + arkaHedef);
-                        Bildir("Windows'a verildi", belge + "  ->  " + arkaHedef, true);
-                    }
-                    else if (saydi == false)
-                    {
-                        Log("UYARI: '" + belge + "' kuyruktan CIKTI ama Windows onu 'basildi' SAYMADI -> '" + arkaHedef
-                            + "'. Is kuyruktan silinmis ya da iptal edilmis olabilir; kagidi kontrol edin.");
-                        Bildir("Kagidi kontrol edin", belge + "\r\nYazici: " + arkaHedef + "\r\nWindows isi basildi saymadi.", false);
-                    }
-                    else
-                    {
-                        Log("YAZICIYA ILETILDI: '" + belge + "' -> '" + arkaHedef + "' | Windows kuyrugundan cikti"
-                            + (saydi == true ? ", Windows 'basildi' saydi" : " (basilan is sayaci bu yazicida okunamiyor)"));
-                        Bildir("Yazdirildi", belge + "  ->  " + arkaHedef, true);
-                    }
-                }
-            }
-            catch (Exception ex) { Log("Baski sonucu dogrulanamadi: " + arkaAd + " | " + Ortak.HataDetayi(ex)); }
-        });
+             "is Windows yazdirma kuyrugunda; yazicidan cikinca 'BASILDI' yazilir. Dosya 'done' klasorune tasindi");
     }
 
     // Tepsiden balon bildirim (arayuz kapaliysa sessizce gecer).
@@ -1484,8 +1426,8 @@ static partial class ClientAgent
         IsiKaldir(file, Path.Combine(failedDir, fname));
         RecordPrinted(fname, yazici, "HATA: " + neden);
         Log("BASILAMADI (" + neden + "): " + fname + "  [dosya: " + failedDir + "]");
-        Bildir("YAZDIRILAMADI", GorunenBelgeAdi(fname) + "\r\nYazici: " + yazici
-                              + "\r\nSebep: " + neden, false);
+        Bildir("Yazdırılamadı", GorunenBelgeAdi(fname) + "\r\nYazıcı: " + yazici
+                              + "\r\nNeden: " + Tr(neden), false);
     }
 
     // PDF modu: isi masaustune kaydet ve varsayilan PDF goruntuleyiciyle ac
@@ -1577,7 +1519,7 @@ static partial class ClientAgent
 
     // Basilan isi kaydet: (1) yerel dosyaya (\\tsclient ile geri cekilir),
     // (2) sunucu tanimliysa dogrudan sunucuya POST (merkezi sayac, anlik)
-    static void RecordPrinted(string fileName, string printer, string durum = "OK")
+    static void RecordPrinted(string fileName, string printer, string durum = "OK", string kaynak = null)
     {
         var fields = new[] { DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                              Environment.MachineName, fileName, printer, durum };
@@ -1591,7 +1533,7 @@ static partial class ClientAgent
         // Istatistik satiri da birden fazla thread'den yazilabilir.
         string csvHata = Ortak.DosyayaEkle(printedCsv, line + "\r\n");
         if (csvHata != null) Log("Istatistik yazilamadi: " + csvHata);
-        PushToServer(line, IsKaynagi(fileName));
+        PushToServer(line, string.IsNullOrEmpty(kaynak) ? IsKaynagi(fileName) : kaynak);
     }
 
     // ISIN GELDIGI SUNUCU. Istemci birden fazla sunucudan is alabilir (Server=SRV01,SRV02
@@ -2833,7 +2775,7 @@ static partial class ClientAgent
 
     static bool SanalYazici(string ad)
     {
-        string[] sanal = { "Microsoft Print to PDF", "Microsoft XPS", "OneNote", "Fax", "Print360", "PDF24", "Foxit" };
+        string[] sanal = { "Microsoft Print to PDF", "Microsoft XPS", "OneNote", "Fax", "Print360", "PDF24", "Foxit", "Adobe PDF" };
         foreach (var s in sanal)
             if (ad.IndexOf(s, StringComparison.OrdinalIgnoreCase) >= 0) return true;
         return false;
@@ -3165,39 +3107,39 @@ static partial class ClientAgent
         tepsi.Icon = SimgeYukle();
         tepsi.Text = "Print360 istemci";
         var menu = new System.Windows.Forms.ContextMenuStrip();
-        menu.Items.Add("Durum penceresi", null, delegate { PencereAc(); });
-        menu.Items.Add("Sunucu baglantisi (tara / elle gir)...", null, delegate { BaglantiAraciAc(false); });
-        menu.Items.Add("Hata raporu (destek icin)...", null, delegate { HataRaporunuGoster(); });
-        menu.Items.Add("Yazdirma klasoru", null, delegate {
+        menu.Items.Add("Print360'ı aç", null, delegate { PencereAc(); });
+        menu.Items.Add("Sunucu bağlantısı...", null, delegate { BaglantiAraciAc(false); });
+        menu.Items.Add("Hata raporu...", null, delegate { HataRaporunuGoster(); });
+        menu.Items.Add("Yazdırma klasörü", null, delegate {
             try { Process.Start("explorer.exe", jobsDir); } catch { } });
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         // DESTEK: sorunlu makinede ayrintili kayit + tek tikla tani paketi
-        var haMenu = new System.Windows.Forms.ToolStripMenuItem("Hata ayiklama modu (24 saat)");
+        var haMenu = new System.Windows.Forms.ToolStripMenuItem("Hata ayıklama modu (24 saat)");
         haMenu.Click += delegate { HataAyiklamaDegistir(); };
         menu.Items.Add(haMenu);
-        menu.Items.Add("Tani paketi olustur (destek icin)", null, delegate
+        menu.Items.Add("Tanı paketi oluştur (destek için)", null, delegate
         {
             new Thread(delegate()
             {
                 try
                 {
-                    Bildir("Tani paketi", "Hazirlaniyor (ag testleriyle 30 sn kadar surebilir)...", true);
+                    Bildir("Tanı paketi", "Hazırlanıyor (ağ testleriyle 30 sn kadar sürebilir)...", true);
                     string z = TaniPaketiOlustur(null);
-                    Bildir("Tani paketi hazir", Path.GetFileName(z) + " masaustunde. Belge icerikleri dahil degildir.", true);
+                    Bildir("Tanı paketi hazır", Path.GetFileName(z) + " masaüstünde. Belge içerikleri dahil değildir.", true);
                     try { Process.Start("explorer.exe", "/select,\"" + z + "\""); } catch { }
                 }
-                catch (Exception ex) { Log("Tani paketi olusturulamadi: " + ex); Bildir("Tani paketi", "Olusturulamadi: " + Ortak.HataDetayi(ex), false); }
+                catch (Exception ex) { Log("Tani paketi olusturulamadi: " + ex); Bildir("Tanı paketi", "Oluşturulamadı: " + Ortak.HataDetayi(ex), false); }
             }) { IsBackground = true }.Start();
         });
         menu.Opening += delegate
         {
             bool acik = Ortak.HataAyiklamaAcik();
             haMenu.Checked = acik;
-            haMenu.Text = acik ? "Hata ayiklama modu ACIK (bitis " + Ortak.HataAyiklamaBitisi().ToString("dd.MM HH:mm") + ")"
-                               : "Hata ayiklama modu (24 saat)";
+            haMenu.Text = acik ? "Hata ayıklama modu AÇIK (bitiş " + Ortak.HataAyiklamaBitisi().ToString("dd.MM HH:mm") + ")"
+                               : "Hata ayıklama modu (24 saat)";
         };
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-        menu.Items.Add("Cikis", null, delegate {
+        menu.Items.Add("Çıkış", null, delegate {
             tepsi.Visible = false; Environment.Exit(0); });
         tepsi.ContextMenuStrip = menu;
         tepsi.DoubleClick += delegate { PencereAc(); };
@@ -3306,441 +3248,4 @@ static partial class ClientAgent
         return f.ToArray();
     }
 
-    class DurumPenceresi : System.Windows.Forms.Form
-    {
-        System.Windows.Forms.Panel ustPanel;
-        System.Windows.Forms.Label lblDurum, lblKanal;
-        System.Windows.Forms.ListView lvGorev, lvYazici;
-        System.Windows.Forms.Label lblHedef;   // "Hedef siraniz: 1) ... 2) ..."
-        System.Windows.Forms.TextBox txtLog, txtHata;
-        System.Windows.Forms.Timer zamanlayici;
-        static readonly System.Drawing.Color Mavi = System.Drawing.Color.FromArgb(0x3B, 0x82, 0xF6);
-        static readonly System.Drawing.Color Indigo = System.Drawing.Color.FromArgb(0x63, 0x66, 0xF1);
-        // Bagli durumu: yesil gradyan (emerald-600 -> emerald-800)
-        static readonly System.Drawing.Color Yesil = System.Drawing.Color.FromArgb(0x15, 0x9A, 0x54);
-        static readonly System.Drawing.Color YesilKoyu = System.Drawing.Color.FromArgb(0x0B, 0x6B, 0x3A);
-
-        public DurumPenceresi()
-        {
-            Text = "Print360 - Istemci Durumu";
-            ClientSize = new System.Drawing.Size(780, 560);
-            MinimumSize = new System.Drawing.Size(660, 460);
-            StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
-            BackColor = System.Drawing.Color.White;
-            Font = new System.Drawing.Font("Segoe UI", 9f);
-            try { Icon = SimgeYukle(); } catch { }
-
-            // --- Ust durum paneli (gradyan) ---
-            ustPanel = new System.Windows.Forms.Panel();
-            ustPanel.Dock = System.Windows.Forms.DockStyle.Top;
-            ustPanel.Height = 112;
-            ustPanel.Paint += delegate (object s, System.Windows.Forms.PaintEventArgs e)
-            {
-                // BAGLI = yesil, baglanti yok = kirmizi: durum bir bakista anlasilsin
-                var c1 = durumOk ? Yesil : System.Drawing.Color.FromArgb(0xDC, 0x26, 0x26);
-                var c2 = durumOk ? YesilKoyu : System.Drawing.Color.FromArgb(0x99, 0x1B, 0x1B);
-                using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(
-                    ustPanel.ClientRectangle, c1, c2, 0f))
-                    e.Graphics.FillRectangle(b, ustPanel.ClientRectangle);
-            };
-            lblDurum = new System.Windows.Forms.Label();
-            lblDurum.ForeColor = System.Drawing.Color.White;
-            lblDurum.Font = new System.Drawing.Font("Segoe UI", 12f, System.Drawing.FontStyle.Bold);
-            lblDurum.SetBounds(18, 16, 740, 26);
-            lblDurum.BackColor = System.Drawing.Color.Transparent;
-            lblKanal = new System.Windows.Forms.Label();
-            lblKanal.ForeColor = System.Drawing.Color.FromArgb(225, 235, 255);
-            lblKanal.SetBounds(18, 44, 610, 62);
-            lblKanal.BackColor = System.Drawing.Color.Transparent;
-            ustPanel.Controls.Add(lblDurum);
-            ustPanel.Controls.Add(lblKanal);
-            var btnKopya = new System.Windows.Forms.Button();
-            btnKopya.Text = "Hata raporu"; btnKopya.SetBounds(640, 46, 124, 30);
-            btnKopya.BackColor = System.Drawing.Color.White; btnKopya.UseVisualStyleBackColor = false;
-            btnKopya.Click += delegate { HataRaporunuGoster(); };   // once gosterilir, kopyalamayi kullanici yapar
-            ustPanel.Controls.Add(btnKopya);
-
-            // --- Sekmeler ---
-            var tab = new System.Windows.Forms.TabControl();
-            tab.Dock = System.Windows.Forms.DockStyle.Fill;
-            tab.Padding = new System.Drawing.Point(12, 6);
-
-            lvGorev = YeniListe(new string[] { "Zaman", "Belge", "Yazici", "Durum" },
-                                new int[] { 130, 300, 200, 110 });
-            var tpG = new System.Windows.Forms.TabPage("Gorevler");
-            tpG.BackColor = System.Drawing.Color.White;
-            tpG.Controls.Add(lvGorev);
-
-            lvYazici = YeniListe(new string[] { "Yazici", "Durum", "Hata", "Kuyruk" },
-                                 new int[] { 330, 140, 160, 70 });
-            var tpY = new System.Windows.Forms.TabPage("Yazicilar");
-            tpY.BackColor = System.Drawing.Color.White;
-
-            // --- KISIYE OZEL YAZICI SECIMI ---
-            // Makinede birden fazla yazici olabilir; is "kafasina gore" rastgele
-            // bir yaziciya gitmesin diye her Windows kullanicisi KENDI hedefini secer.
-            var secPanel = new System.Windows.Forms.Panel();
-            secPanel.Dock = System.Windows.Forms.DockStyle.Bottom;
-            secPanel.Height = 98;
-            secPanel.BackColor = System.Drawing.Color.FromArgb(0xF3, 0xF6, 0xFB);
-
-            lblHedef = new System.Windows.Forms.Label();
-            lblHedef.SetBounds(12, 8, 740, 18);
-            lblHedef.Font = new System.Drawing.Font("Segoe UI", 9f, System.Drawing.FontStyle.Bold);
-
-            // Secili listedeki yazici adini al ("(varsayilan)" etiketi olmadan)
-            Func<string> seciliAd = delegate
-            {
-                if (lvYazici.SelectedItems.Count == 0) return null;
-                // Gercek ad Tag'de; satir metni etiket icerir
-                return lvYazici.SelectedItems[0].Tag as string;
-            };
-            Action uyar = delegate
-            {
-                System.Windows.Forms.MessageBox.Show("Once listeden bir yazici secin.", "Print360",
-                    System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Information);
-            };
-
-            var btnBirinci = new System.Windows.Forms.Button();
-            btnBirinci.Text = "1. SIRA yap (varsayilanim)";
-            btnBirinci.SetBounds(12, 30, 210, 26);
-            btnBirinci.Click += delegate
-            {
-                string ad = seciliAd(); if (ad == null) { uyar(); return; }
-                KisiselYaziciBirinciYap(ad); Yenile();
-            };
-
-            var btnYedek = new System.Windows.Forms.Button();
-            btnYedek.Text = "Yedek olarak ekle";
-            btnYedek.SetBounds(230, 30, 150, 26);
-            btnYedek.Click += delegate
-            {
-                string ad = seciliAd(); if (ad == null) { uyar(); return; }
-                KisiselYaziciYedekEkle(ad); Yenile();
-            };
-
-            var btnCikar = new System.Windows.Forms.Button();
-            btnCikar.Text = "Siradan cikar";
-            btnCikar.SetBounds(388, 30, 120, 26);
-            btnCikar.Click += delegate
-            {
-                string ad = seciliAd(); if (ad == null) { uyar(); return; }
-                KisiselYaziciCikar(ad); Yenile();
-            };
-
-            // Windows'un varsayilan yazicisina geri don (tek tikla sifirlama)
-            var btnVars = new System.Windows.Forms.Button();
-            btnVars.Text = "Windows varsayilanina don";
-            btnVars.SetBounds(516, 30, 190, 26);
-            btnVars.Click += delegate
-            {
-                string v = WindowsVarsayilanYazici();
-                if (v.Length == 0)
-                {
-                    System.Windows.Forms.MessageBox.Show(
-                        "Windows varsayilan yazicisi bulunamadi (veya sanal bir yazici).",
-                        "Print360", System.Windows.Forms.MessageBoxButtons.OK,
-                        System.Windows.Forms.MessageBoxIcon.Warning);
-                    return;
-                }
-                KisiselYaziciListesiYaz(new List<string> { v });
-                Yenile();
-            };
-
-            // Sinama: yazici goruluyor mu, is kuyruktan cikiyor mu, kagit geliyor mu?
-            var btnSinama = new System.Windows.Forms.Button();
-            btnSinama.Text = "Sinama gonder";
-            btnSinama.SetBounds(12, 63, 210, 26);
-            btnSinama.Click += delegate
-            {
-                string ad = seciliAd(); if (ad == null) { uyar(); return; }
-                using (var f = new SinamaFormu(ad)) f.ShowDialog(this);
-                Yenile();
-            };
-            var lblSinama = new System.Windows.Forms.Label();
-            lblSinama.Text = "Secili yaziciya bir sayfa basar ve gercekten basilip basilmadigini adim adim gosterir.";
-            lblSinama.ForeColor = System.Drawing.Color.Gray;
-            lblSinama.SetBounds(230, 68, 520, 18);
-            secPanel.Controls.Add(btnSinama);
-            secPanel.Controls.Add(lblSinama);
-
-            secPanel.Controls.Add(lblHedef);
-            secPanel.Controls.Add(btnBirinci);
-            secPanel.Controls.Add(btnYedek);
-            secPanel.Controls.Add(btnCikar);
-            secPanel.Controls.Add(btnVars);
-            tpY.Controls.Add(lvYazici);
-            tpY.Controls.Add(secPanel);
-
-            txtLog = new System.Windows.Forms.TextBox();
-            txtLog.Multiline = true; txtLog.ReadOnly = true;
-            txtLog.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
-            txtLog.Dock = System.Windows.Forms.DockStyle.Fill;
-            txtLog.BackColor = System.Drawing.Color.White;
-            txtLog.Font = new System.Drawing.Font("Consolas", 8.5f);
-            var tpL = new System.Windows.Forms.TabPage("Gunluk");
-            tpL.Controls.Add(txtLog);
-            tpL.Controls.Add(KopyalaCubugu(txtLog, "Gunlugu kopyala", "Son 200 satir, en yenisi ustte."));
-
-            txtHata = new System.Windows.Forms.TextBox();
-            txtHata.Multiline = true; txtHata.ReadOnly = true;
-            txtHata.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
-            txtHata.Dock = System.Windows.Forms.DockStyle.Fill;
-            txtHata.BackColor = System.Drawing.Color.White;
-            txtHata.Font = new System.Drawing.Font("Consolas", 8.5f);
-            var tpH = new System.Windows.Forms.TabPage("Hatalar");
-            tpH.Controls.Add(txtHata);
-            tpH.Controls.Add(KopyalaCubugu(txtHata, "Hatalari kopyala", "Son 500 satir, en yenisi ustte."));
-            tab.TabPages.Add(tpG); tab.TabPages.Add(tpY); tab.TabPages.Add(tpL); tab.TabPages.Add(tpH);
-
-            // --- Alt cubuk ---
-            var alt = new System.Windows.Forms.Panel();
-            alt.Dock = System.Windows.Forms.DockStyle.Bottom;
-            alt.Height = 46;
-            var btnYenile = new System.Windows.Forms.Button();
-            btnYenile.Text = "Yenile"; btnYenile.SetBounds(12, 9, 66, 28);
-            btnYenile.Click += delegate { Yenile(); };
-            var btnKlasor = new System.Windows.Forms.Button();
-            btnKlasor.Text = "Yazdirma klasoru"; btnKlasor.SetBounds(84, 9, 116, 28);
-            var btnBaglanti = new System.Windows.Forms.Button();
-            btnBaglanti.Text = "Sunucu baglantisi"; btnBaglanti.SetBounds(206, 9, 120, 28);
-            btnBaglanti.Click += delegate { BaglantiAraciAc(false); };
-            btnKlasor.Click += delegate { try { Process.Start("explorer.exe", jobsDir); } catch { } };
-            var lblSurum = new System.Windows.Forms.Label();
-            lblSurum.Text = "Print360 v" + Surum.Etiket + "  -  " + Environment.MachineName
-                          + "   |   Ucretsiz ve acik kaynak (GPL-3.0)";
-            lblSurum.ForeColor = System.Drawing.Color.Gray;
-            lblSurum.SetBounds(334, 6, 440, 16);
-
-            // Gelistirici + tiklanabilir e-posta ve LinkedIn baglantilari
-            var lnkMail = new System.Windows.Forms.LinkLabel();
-            string mailMetin = "Gelistirici: " + GELISTIRICI + "  -  " + EPOSTA + "  -  LinkedIn";
-            lnkMail.Text = mailMetin;
-            lnkMail.Links.Clear();
-            lnkMail.Links.Add(mailMetin.IndexOf(EPOSTA), EPOSTA.Length, "mail");
-            lnkMail.Links.Add(mailMetin.LastIndexOf("LinkedIn"), "LinkedIn".Length, "linkedin");
-            lnkMail.ForeColor = System.Drawing.Color.Gray;
-            lnkMail.LinkColor = System.Drawing.Color.FromArgb(0x3B, 0x82, 0xF6);
-            lnkMail.ActiveLinkColor = System.Drawing.Color.FromArgb(0x63, 0x66, 0xF1);
-            lnkMail.SetBounds(334, 23, 440, 18);
-            lnkMail.LinkClicked += delegate (object s, System.Windows.Forms.LinkLabelLinkClickedEventArgs e)
-            {
-                if (Convert.ToString(e.Link.LinkData) == "linkedin") LinkedInAc();
-                else MailAc();
-            };
-            alt.Controls.Add(btnYenile); alt.Controls.Add(btnKlasor); alt.Controls.Add(btnBaglanti);
-            alt.Controls.Add(lblSurum); alt.Controls.Add(lnkMail);
-
-            Controls.Add(tab); Controls.Add(alt); Controls.Add(ustPanel);
-
-            // Kapatinca uygulamadan cikma - tepsiye in
-            FormClosing += delegate (object s, System.Windows.Forms.FormClosingEventArgs e)
-            {
-                if (e.CloseReason == System.Windows.Forms.CloseReason.UserClosing)
-                { e.Cancel = true; Hide(); }
-            };
-
-            zamanlayici = new System.Windows.Forms.Timer();
-            zamanlayici.Interval = 2000;
-            zamanlayici.Tick += delegate { Yenile(); };
-            zamanlayici.Start();
-            Yenile();
-        }
-
-        static System.Windows.Forms.ListView YeniListe(string[] basliklar, int[] genislikler)
-        {
-            var lv = new System.Windows.Forms.ListView();
-            lv.View = System.Windows.Forms.View.Details;
-            lv.FullRowSelect = true;
-            lv.GridLines = false;
-            lv.Dock = System.Windows.Forms.DockStyle.Fill;
-            lv.BorderStyle = System.Windows.Forms.BorderStyle.None;
-            lv.HeaderStyle = System.Windows.Forms.ColumnHeaderStyle.Nonclickable;
-            for (int i = 0; i < basliklar.Length; i++)
-                lv.Columns.Add(basliklar[i], genislikler[i]);
-            return lv;
-        }
-
-        void Yenile()
-        {
-            try
-            {
-                // --- Durum basligi ---
-                bool vc = false;
-                try { vc = VcAcik(ReadIni()); } catch { }
-                string yas = durumZaman == default(DateTime)
-                    ? "henuz temas yok"
-                    : "son temas: " + durumZaman.ToString("HH:mm:ss");
-                lblDurum.Text = (durumOk ? "BAGLI" : "BAGLI DEGIL") + "   -   " + Environment.MachineName
-                              + (rdpAcik ? "   |   RDP oturumu ACIK" + (sonRdpSunucu != null ? " (" + sonRdpSunucu + ")" : "")
-                                         : "   |   RDP oturumu yok");
-                lblKanal.Text = (durumKanal.Length > 0 ? durumKanal : (vc ? "RDP Virtual Channel (VC modu)" : "HTTPS"))
-                              + "\r\n" + durumMetin + "   (" + yas + ")";
-                ustPanel.Invalidate();
-
-                YenileGorevler();
-                YenileYazicilar();
-                YenileGunluk();
-            }
-            catch { }
-        }
-
-        void YenileGorevler()
-        {
-            var satirlar = new List<string[]>();
-            // Bekleyen isler (jobs klasoru)
-            try
-            {
-                foreach (var f in Directory.GetFiles(jobsDir)
-                         .Where(x => !x.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)))
-                {
-                    var fi = new FileInfo(f);
-                    satirlar.Add(new string[] { fi.CreationTime.ToString("dd.MM HH:mm:ss"),
-                                                GorunenBelgeAdi(fi.Name), "-", "BEKLIYOR" });
-                }
-            }
-            catch { }
-            // Basilan/hatali isler (printed.csv, son kayitlar)
-            try
-            {
-                if (File.Exists(printedCsv))
-                {
-                    var tum = File.ReadAllLines(printedCsv);
-                    int bas = Math.Max(0, tum.Length - 200);
-                    for (int i = tum.Length - 1; i >= bas; i--)
-                    {
-                        if (tum[i].Trim().Length == 0) continue;
-                        var a = CsvAyir(tum[i]);
-                        if (a.Length < 5) continue;
-                        string zaman = a[0].Length >= 16 ? a[0].Substring(5, 11) : a[0];
-                        satirlar.Add(new string[] { zaman, GorunenBelgeAdi(a[2]), a[3], a[4] });
-                    }
-                }
-            }
-            catch { }
-
-            lvGorev.BeginUpdate();
-            lvGorev.Items.Clear();
-            foreach (var s in satirlar)
-            {
-                var it = new System.Windows.Forms.ListViewItem(s);
-                string d = s[3].ToUpperInvariant();
-                if (d.StartsWith("HATA")) it.ForeColor = System.Drawing.Color.Firebrick;
-                else if (d.StartsWith("IPTAL")) it.ForeColor = System.Drawing.Color.DarkOrange;
-                else if (d.StartsWith("BEKLIYOR")) it.ForeColor = System.Drawing.Color.RoyalBlue;
-                else it.ForeColor = System.Drawing.Color.FromArgb(0x15, 0x7F, 0x3C);
-                lvGorev.Items.Add(it);
-            }
-            lvGorev.EndUpdate();
-        }
-
-        void YenileYazicilar()
-        {
-            // WMI raporu (heartbeat'te uretilir) -> durum/hata/kuyruk sozlugu
-            var bilgi = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-            try
-            {
-                foreach (var ln in (sonYaziciRapor ?? "").Split(new string[] { "\r\n", "\n" },
-                                                                StringSplitOptions.RemoveEmptyEntries))
-                {
-                    var a = CsvAyir(ln);
-                    if (a.Length >= 4) bilgi[a[0]] = new string[] { a[1], a[2], a[3] };
-                }
-            }
-            catch { }
-
-            string varsayilan = "";
-            try { varsayilan = new System.Drawing.Printing.PrinterSettings().PrinterName; } catch { }
-
-            // Kullanicinin oncelik sirasi
-            var sira = KisiselYaziciListesi();
-            if (lblHedef != null)
-            {
-                if (sira.Count == 0)
-                {
-                    string wv = WindowsVarsayilanYazici();
-                    lblHedef.Text = wv.Length > 0
-                        ? "VARSAYILAN YAZICINIZ: " + wv + "   (Windows varsayilani - degistirmek icin asagidan secin)"
-                        : "VARSAYILAN YAZICI YOK - lutfen listeden bir yazici secip '1. SIRA yap' deyin.";
-                }
-                else
-                {
-                    var sb2 = new StringBuilder("VARSAYILAN YAZICINIZ (" + Environment.UserName + "): ");
-                    sb2.Append(sira[0]);
-                    if (sira.Count > 1)
-                    {
-                        sb2.Append("      Yedekler: ");
-                        for (int i = 1; i < sira.Count; i++)
-                            sb2.Append(i > 1 ? " > " : "").Append(i + 1).Append(") ").Append(sira[i]);
-                    }
-                    lblHedef.Text = sb2.ToString();
-                }
-            }
-
-            lvYazici.BeginUpdate();
-            lvYazici.Items.Clear();
-            try
-            {
-                foreach (string ad in System.Drawing.Printing.PrinterSettings.InstalledPrinters)
-                {
-                    // Sanal yazicilar saglik taramasina girmez (durumu izlenmez)
-                    string durum = SanalYazici(ad) ? "Sanal" : "-", hata = "", kuyruk = "";
-                    if (bilgi.ContainsKey(ad))
-                    { durum = bilgi[ad][0]; hata = bilgi[ad][1]; kuyruk = bilgi[ad][2]; }
-                    bool vars = ad.Equals(varsayilan, StringComparison.OrdinalIgnoreCase);
-
-                    // Kullanicinin sirasindaki yeri (1. sira = benim varsayilanim)
-                    int sn = -1;
-                    for (int i = 0; i < sira.Count; i++)
-                        if (string.Equals(sira[i], ad, StringComparison.OrdinalIgnoreCase)) { sn = i + 1; break; }
-                    string etiket = ad
-                        + (sn == 1 ? "   [1. SIRA - benim yazicim]" : sn > 0 ? "   [" + sn + ". yedek]" : "")
-                        + (vars && sn < 0 ? "   (Windows varsayilani)" : "");
-
-                    var it = new System.Windows.Forms.ListViewItem(new string[] { etiket, durum, hata, kuyruk });
-                    it.Tag = ad;
-                    if (hata.Length > 0 || durum == "Cevrimdisi" || durum == "Durduruldu")
-                        it.ForeColor = System.Drawing.Color.Firebrick;
-                    else if (sn == 1)
-                    {
-                        it.ForeColor = System.Drawing.Color.FromArgb(0x0B, 0x6B, 0x3A);
-                        it.Font = new System.Drawing.Font(lvYazici.Font, System.Drawing.FontStyle.Bold);
-                    }
-                    else if (vars) it.Font = new System.Drawing.Font(lvYazici.Font, System.Drawing.FontStyle.Bold);
-                    lvYazici.Items.Add(it);
-                }
-            }
-            catch (Exception ex)
-            {
-                lvYazici.Items.Add(new System.Windows.Forms.ListViewItem(
-                    new string[] { "Yazicilar okunamadi: " + ex.Message, "", "", "" }));
-            }
-            lvYazici.EndUpdate();
-        }
-
-        void YenileGunluk()
-        {
-            try
-            {
-                Action<string, System.Windows.Forms.TextBox, int, string> doldur = (dosya, kutu, adet, bos) =>
-                {
-                    // Kullanici metin seciyorken yenileme secimi silmesin (kopyalayamadan kayboluyordu)
-                    if (kutu.Focused && kutu.SelectionLength > 0) return;
-                    if (!File.Exists(dosya)) { if (kutu.Text != bos) kutu.Text = bos; return; }
-                    string[] tum;
-                    using (var fs = new FileStream(dosya, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                    using (var sr = new StreamReader(fs))
-                        tum = sr.ReadToEnd().Split(new string[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-                    int bas = Math.Max(0, tum.Length - adet);
-                    var sb = new StringBuilder();
-                    for (int i = tum.Length - 1; i >= bas; i--) sb.AppendLine(tum[i]);
-                    string yeni = sb.ToString();
-                    if (kutu.Text != yeni) { kutu.Text = yeni; kutu.Select(0, 0); }   // odaklaninca tumu secilmesin
-                };
-                doldur(logFile, txtLog, 200, "");
-                doldur(HataDosyasi, txtHata, 500, "Kayitli hata yok. (" + HataDosyasi + ")");
-            }
-            catch { }
-        }
-    }
 }
