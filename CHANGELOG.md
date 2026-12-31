@@ -10,6 +10,17 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
 
 ---
 
+## [Yayınlanmamış]
+
+### Düzeltmeler
+- **İstemci, kâğıt çıkmasa da "BASILDI" diyordu.** İş Windows yazdırma kuyruğuna verilince baskı
+  tamamlanmış sayılıyordu. Günlük artık "WINDOWS'A VERILDI" yazar ve iş 90 saniye izlenir; hâlâ
+  kuyruktaysa günlükte ve bildirimde açıkça söylenir. Hata raporundaki SONUC satırı da bunu gösterir.
+- **Hata raporu aynı yazıcının iki kez kurulu olduğunu söylüyor.** Yazıcı başka bir USB girişine
+  takılınca Windows "(Kopya 1)" adıyla ikinci bir yazıcı kurabilir ve işler eskisine gitmeye devam eder.
+
+---
+
 ## [2026.12.31.1045]
 
 ### Değişenler

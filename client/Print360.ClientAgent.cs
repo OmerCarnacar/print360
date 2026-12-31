@@ -804,6 +804,57 @@ static partial class ClientAgent
         return d;
     }
 
+    const int KUYRUK_IZLEME_SN = 90;
+
+    // Windows yazdirma kuyrugundaki isler: { belge, durum, bekleme (dk) }
+    internal static List<string[]> WindowsKuyrugu(string yazici)
+    {
+        var l = new List<string[]>();
+        if (string.IsNullOrEmpty(yazici)) return l;
+        try
+        {
+            using (var js = new System.Management.ManagementObjectSearcher("SELECT Name, Document, JobStatus, Status, TimeSubmitted FROM Win32_PrintJob"))
+                foreach (System.Management.ManagementObject j in js.Get())
+                {
+                    string n = Convert.ToString(j["Name"]);
+                    int vi = n.LastIndexOf(',');
+                    if (!(vi > 0 ? n.Substring(0, vi).Trim() : n).Equals(yazici, StringComparison.OrdinalIgnoreCase)) continue;
+                    string durum = (Convert.ToString(j["JobStatus"]) ?? "").Trim();
+                    if (durum.Length == 0) durum = (Convert.ToString(j["Status"]) ?? "").Trim();
+                    int dk = 0;
+                    try { dk = (int)(DateTime.Now - System.Management.ManagementDateTimeConverter.ToDateTime(Convert.ToString(j["TimeSubmitted"]))).TotalMinutes; } catch { }
+                    l.Add(new[] { Convert.ToString(j["Document"]) ?? "", durum.Length > 0 ? durum : "bekliyor", Math.Max(0, dk).ToString() });
+                }
+        }
+        catch { }
+        return l;
+    }
+
+    // Kuyruktaki islerden BU ise ait olanlar. Belge adi Windows'ta dosya adi (yol olabilir) ya da
+    // gorunen ad olarak gecer. Baskasinin uzun suren isi bu is takilmis sanilmasin diye
+    // eslesmeyen isler SAYILMAZ.
+    internal static List<string[]> KuyruktakiIs(List<string[]> kuyruk, string dosya)
+    {
+        string ad = Path.GetFileNameWithoutExtension(dosya ?? ""), gorunen = GorunenBelgeAdi(dosya ?? "");
+        return kuyruk.Where(k => (ad.Length > 0 && k[0].IndexOf(ad, StringComparison.OrdinalIgnoreCase) >= 0)
+                              || (gorunen.Length > 0 && k[0].IndexOf(gorunen, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
+    }
+
+    internal static string KuyrukTakildiMesaji(string dosya, string yazici, List<string[]> kuyruk, int sn)
+    {
+        var sb = new StringBuilder("UYARI: CIKTI YAZICIDAN CIKMADI: '" + GorunenBelgeAdi(dosya) + "' " + sn
+            + " sn sonra hala Windows kuyrugunda ('" + yazici + "'");
+        if (kuyruk.Count > 0)
+        {
+            var en = kuyruk.OrderByDescending(k => { int d; int.TryParse(k[2], out d); return d; }).First();
+            sb.Append(", kuyrukta " + kuyruk.Count + " is, en eskisi " + en[2] + " dk, durum: " + en[1]);
+        }
+        sb.Append("). Print360 isi Windows'a teslim etti; sorun yazici ya da surucude: yazici acik ve bagli mi")
+          .Append(" (USB/ag), ag yazicisinin adresi degisti mi? Ayarlar > Yazicilar > '" + yazici + "' > Kuyrugu ac ile bakin;")
+          .Append(" takili isleri silip yaziciyi kapatip acin.");
+        return sb.ToString();
+    }
+
     static string YaziciAnlikDurum(string ad)
     {
         if (string.IsNullOrEmpty(ad)) return null;
@@ -1016,16 +1067,16 @@ static partial class ClientAgent
         }
 
         IsiKaldir(file, Path.Combine(doneDir, fname));
-        Adim(6, "BASILDI", fname,
-             "cikti yaziciya verildi; dosya 'done' klasorune tasindi");
+        Adim(6, "WINDOWS'A VERILDI", fname,
+             "is Windows yazdirma kuyruguna verildi (yazicidan ciktigi 90 sn izlenir); dosya 'done' klasorune tasindi");
         RecordPrinted(fname, YerelEtiket(hedef));
         Adim(7, "RAPORLANDI", GorunenBelgeAdi(fname),
              "sunucuya 'basildi' bildirildi; panelde sayaclara islenir");
-        Log("Tamamlandi: " + fname + " -> " + hedef);
-        // Is Windows kuyruguna verildi; yazici o anda hata veriyorsa SOYLE.
-        // (Cikti fiziksel olarak dogrulanamaz; ama kagit bitti / cevrimdisi gibi
-        // durumlar okunabilir. Eskiden "Basildi" denip sessiz kaliniyordu.)
-        // ARKA PLANDA: baski is parcacigini 2 sn tutup siradaki isi geciktirmesin.
+        Log("Windows'a verildi: " + fname + " -> " + hedef + " (yazicidan ciktigi izleniyor)");
+        // Is Windows kuyruguna verildi; yazicidan CIKTI MI izlenir. Eskiden yalniz 1,5 sn sonra
+        // yazici durumuna bir kez bakiliyordu: yazici "hata" gostermeden is kuyrukta bekleyince
+        // (kapali/ag yazicisinin adresi degismis/surucu takili) gunlukte "BASILDI" yaziyor,
+        // kagit ise hic cikmiyordu. ARKA PLANDA: siradaki isi geciktirmesin.
         string arkaHedef = hedef, arkaAd = fname;
         ThreadPool.QueueUserWorkItem(delegate
         {
@@ -1039,6 +1090,23 @@ static partial class ClientAgent
                     Log("UYARI: CIKTI WINDOWS KUYRUGUNDA BEKLIYOR: " + arkaAd + " -> '" + arkaHedef + "' | " + sonra);
                     Bildir("Cikti bekliyor", "Yazici: " + arkaHedef + "\r\n" + sonra, false);
                 }
+                var sw = Stopwatch.StartNew();
+                List<string[]> kalan = null;
+                while (sw.Elapsed.TotalSeconds < KUYRUK_IZLEME_SN)
+                {
+                    kalan = KuyruktakiIs(WindowsKuyrugu(arkaHedef), arkaAd);
+                    if (kalan.Count == 0) break;
+                    Thread.Sleep(5000);
+                }
+                if (kalan != null && kalan.Count > 0)
+                {
+                    string m = KuyrukTakildiMesaji(arkaAd, arkaHedef, WindowsKuyrugu(arkaHedef), (int)sw.Elapsed.TotalSeconds);
+                    Log(m);
+                    Bildir("Cikti yazicidan cikmadi", GorunenBelgeAdi(arkaAd) + "\r\nYazici: " + arkaHedef
+                           + "\r\nIs Windows kuyrugunda bekliyor; yaziciyi ve kuyrugunu kontrol edin.", false);
+                }
+                else if (kalan != null)
+                    Ayr("Yazicidan cikti: " + arkaAd + " Windows kuyrugundan ayrildi (" + (int)sw.Elapsed.TotalSeconds + " sn)");
             }
             catch { }
         });

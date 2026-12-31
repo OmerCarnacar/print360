@@ -147,14 +147,33 @@ static partial class ClientAgent
             }
         }
         catch { }
+        // Windows kuyrugu: Print360 isi teslim ettikten sonra yazicidan cikmayan isler burada kalir
+        string sonYazici = son.Count > 0 ? son[son.Count - 1][3] : "";
+        int ayr = sonYazici.IndexOf(" \\ ");
+        if (ayr >= 0) sonYazici = sonYazici.Substring(ayr + 3);
+        List<string[]> winKuyruk = new List<string[]>();
         string vars = "";
         try { vars = WindowsVarsayilanYazici() ?? ""; } catch { }
+        foreach (var y in new[] { sonYazici, vars }.Where(x => x.Length > 0 && x != "-").Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var q = WindowsKuyruguOku(y);
+            if (q.Count == 0) continue;
+            int enEski = q.Max(k => { int d; int.TryParse(k[2], out d); return d; });
+            r.AppendLine("Windows kuyrugu: '" + y + "' -> " + q.Count + " is bekliyor, en eskisi " + enEski + " dk (durum: " + q[0][1] + ")");
+            if (enEski >= 1) winKuyruk.Add(new[] { y, q.Count.ToString(), enEski.ToString(), q[0][1] });
+        }
         if (vars.Length > 0)
         {
             string d = null;
             try { d = YaziciAnlikDurum(vars); } catch { }
             r.AppendLine("Varsayilan    : " + vars + (d != null ? " | durum: " + d : ""));
         }
+        var kopyalar = new List<string>();
+        try { kopyalar = KopyaYazicilar(sonYazici, System.Drawing.Printing.PrinterSettings.InstalledPrinters.Cast<string>()); } catch { }
+        string kopyaNotu = kopyalar.Count == 0 ? "" : "AYNI YAZICI BIRDEN FAZLA KURULU: isler '" + sonYazici + "' yazicisina gidiyor, ayrica '"
+            + string.Join("', '", kopyalar.ToArray()) + "' var. Yazici baska USB girisine takilinca Windows ikinci bir kopya kurar, eskisi"
+            + " calismayabilir. Ikisinden de sinama sayfasi basin; calisani Print360 > Yazicilar'da '1. SIRA yap' ile secin.";
+        if (kopyaNotu.Length > 0) r.AppendLine("DIKKAT        : " + kopyaNotu);
 
         // SONUC: tek cumle
         string[] enSon = son.Count > 0 ? son[son.Count - 1] : null;
@@ -164,6 +183,10 @@ static partial class ClientAgent
         if (enSon != null && enSon[4].StartsWith("HATA", StringComparison.OrdinalIgnoreCase))
             sonuc = "SON IS BASILAMADI (" + enSon[0] + ", " + GorunenBelgeAdi(enSon[2]) + ", yazici: " + enSon[3] + ") - NEDEN: "
                   + enSon[4].Substring(4).TrimStart(':', ' ');
+        else if (winKuyruk.Count > 0)
+            sonuc = "IS WINDOWS'A VERILDI AMA YAZICIDAN CIKMADI: '" + winKuyruk[0][0] + "' kuyrugunda " + winKuyruk[0][1]
+                  + " is " + winKuyruk[0][2] + " dk'dir bekliyor (durum: " + winKuyruk[0][3] + "). Print360 tarafi tamam; sorun"
+                  + " yazici ya da surucude: yazici acik ve bagli mi, ag adresi degisti mi? Ayarlar > Yazicilar > Kuyrugu ac ile bakin.";
         else if (bekleyen.Count > 0 && simdi - bekleyen[0].CreationTime > TimeSpan.FromMinutes(2))
             sonuc = "IS BU BILGISAYARA GELDI AMA BASILMADI: " + bekleyen.Count + " is " + Sure(simdi - bekleyen[0].CreationTime)
                   + "dir bekliyor. Yazdirma takilmis ya da yazici yanit vermiyor olabilir; asagidaki 'Son hatalar' bolumune bakin.";
@@ -176,18 +199,31 @@ static partial class ClientAgent
         else if (enSon[4] == "IPTAL")
             sonuc = "Son is IPTAL edildi (" + enSon[0] + ", " + GorunenBelgeAdi(enSon[2]) + "): yazici secim penceresinde secim yapilmadi.";
         else
-            sonuc = "Son is basildi (" + enSon[0] + ", " + GorunenBelgeAdi(enSon[2]) + ", yazici: " + enSon[3] + ")."
-                  + " Yeni is gelmediyse sorun sunucu tarafindadir.";
+            sonuc = "Son is Windows'a verildi ve kuyruktan cikti (" + enSon[0] + ", " + GorunenBelgeAdi(enSon[2]) + ", yazici: " + enSon[3] + ")."
+                  + " Kagit cikmadiysa yaziciya bakin (dogru yazici mi, kagit/toner); yeni is gelmediyse sorun sunucu tarafindadir.";
         r.AppendLine("SONUC         : " + sonuc);
         if (son.Count > 0)
         {
             r.AppendLine("Son isler     :");
             foreach (var f in Enumerable.Reverse(son))
                 r.AppendLine("  " + f[0] + " | " + GorunenBelgeAdi(f[2]) + " | " + f[3] + " | "
-                             + (f[4] == "OK" ? "basildi" : f[4] == "IPTAL" ? "iptal" : "BASILAMADI: " + f[4].Substring(Math.Min(4, f[4].Length)).TrimStart(':', ' ')));
+                             + (f[4] == "OK" ? "Windows'a verildi" : f[4] == "IPTAL" ? "iptal" : "BASILAMADI: " + f[4].Substring(Math.Min(4, f[4].Length)).TrimStart(':', ' ')));
         }
         return r.ToString();
     }
+
+    // Ayni yazicinin Windows'taki diger kurulumlari: "X" ile "X (Kopya 1)" / "X (Copy 1)"
+    internal static List<string> KopyaYazicilar(string yazici, IEnumerable<string> kurulu)
+    {
+        Func<string, string> kok = a => System.Text.RegularExpressions.Regex.Replace(a ?? "", @"\s*\((kopya|copy)\s*\d+\)\s*$", "",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant).Trim();
+        if (string.IsNullOrEmpty(yazici)) return new List<string>();
+        return kurulu.Where(k => !k.Equals(yazici, StringComparison.OrdinalIgnoreCase)
+                              && kok(k).Equals(kok(yazici), StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    // Testler sahte kuyruk verebilsin diye (WMI'ye bagli olmadan)
+    internal static Func<string, List<string[]>> WindowsKuyruguOku = WindowsKuyrugu;
 
     static string Sure(TimeSpan t)
     {

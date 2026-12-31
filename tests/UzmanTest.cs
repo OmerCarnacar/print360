@@ -868,6 +868,7 @@ partial class UzmanTest
         Directory.CreateDirectory(Path.GetDirectoryName(pcsv));
         File.AppendAllText(pcsv, "\"" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\",\"" + makine
             + "\",\"20261231_101500_001_KUL4~Teklif Mektubu.pdf\",\"HP Ofis\",\"HATA: kagit sikismasi\"\r\n");
+        ClientAgent.WindowsKuyruguOku = y => new List<string[]>();   // test makinesinin gercek kuyrugu karismasin
         string ioz = ClientAgent.HataRaporuMetni();
         // Rapor penceresi: metin ALANDA gosterilir, panoya kendiliginden kopyalanmaz
         var frmTur = typeof(ClientAgent).GetNestedType("HataRaporuFormu", BindingFlags.NonPublic);
@@ -883,6 +884,35 @@ partial class UzmanTest
         }
         Kontrol(alanMetni != null && alanMetni.Contains("SON IS BASILAMADI") && dugmeler.Contains("Panoya kopyala"),
                 "istemci rapor penceresi raporu alanda gosteriyor, kopyalama ayri dugmede", dugmeler);
+
+        // SAHA: Print360 her isi "basildi" diyordu ama kagit cikmiyordu; is Windows kuyrugunda takiliydi
+        var kq = new List<string[]> {
+            new[] { @"C:\Print360\done\20261231_103230_312_KUL5~Belgeyi Yazdir.pdf", "Yazdiriliyor", "4" },
+            new[] { "Baska Belge", "bekliyor", "30" } };
+        Kontrol(ClientAgent.KuyruktakiIs(kq, "20261231_103230_312_KUL5~Belgeyi Yazdir.pdf").Count == 1
+                && ClientAgent.KuyruktakiIs(kq, "20261231_103500_000_KUL5~Diger.pdf").Count == 0,
+                "Windows kuyrugunda yalniz BU ise ait kayit eslesir (baskasinin isi sayilmaz)", null);
+        string km = ClientAgent.KuyrukTakildiMesaji("20261231_103230_312_KUL5~Belgeyi Yazdir.pdf", "Ofis Yazici", kq, 90);
+        Kontrol(km.Contains("YAZICIDAN CIKMADI") && km.Contains("Belgeyi Yazdir") && km.Contains("Ofis Yazici") && km.Contains("30 dk"),
+                "takilan cikti icin gunluk satiri yaziciyi, kuyrugu ve cozumu soyluyor", km);
+        File.AppendAllText(pcsv, "\"" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\",\"" + makine
+            + "\",\"20261231_103230_312_KUL5~Belgeyi Yazdir.pdf\",\"" + makine + " \\ Ofis Yazici\",\"OK\"\r\n");
+        ClientAgent.WindowsKuyruguOku = y => y == "Ofis Yazici" ? kq : new List<string[]>();
+        string oz2 = ClientAgent.NedenOzeti(DateTime.Now);
+        ClientAgent.WindowsKuyruguOku = y => new List<string[]>();
+        var bagliAlan = typeof(ClientAgent).GetField("sunucuBagli", BindingFlags.NonPublic | BindingFlags.Static);
+        object bagliEski = bagliAlan.GetValue(null);
+        bagliAlan.SetValue(null, 1);
+        string oz3 = ClientAgent.NedenOzeti(DateTime.Now);
+        bagliAlan.SetValue(null, bagliEski);
+        Kontrol(oz2.Contains("IS WINDOWS'A VERILDI AMA YAZICIDAN CIKMADI: 'Ofis Yazici'") && oz2.Contains("2 is bekliyor, en eskisi 30 dk"),
+                "ozet: is Windows kuyrugunda takiliysa SONUC bunu soyluyor", oz2);
+        Kontrol(!oz3.Contains("YAZICIDAN CIKMADI") && oz3.Contains("kuyruktan cikti"), "kuyruk bosalinca takildi denmiyor", oz3);
+        string[] kur = { "Ofis Yazici", "Ofis Yazici (Kopya 1)", "Ofis Yazici 2", "Depo (Copy 2)" };
+        Kontrol(string.Join("|", ClientAgent.KopyaYazicilar("Ofis Yazici", kur).ToArray()) == "Ofis Yazici (Kopya 1)"
+                && string.Join("|", ClientAgent.KopyaYazicilar("Ofis Yazici (Kopya 1)", kur).ToArray()) == "Ofis Yazici"
+                && ClientAgent.KopyaYazicilar("Depo", kur).Count == 1 && ClientAgent.KopyaYazicilar("Ofis Yazici 2", kur).Count == 0,
+                "ayni yazicinin ikinci kurulumu (Kopya 1) taninir, benzer adli baska yazici karismaz", null);
         if (pEski == null) File.Delete(pcsv); else File.WriteAllText(pcsv, pEski);
         int iSonuc = ioz.IndexOf("SON IS BASILAMADI"), iGunluk = ioz.IndexOf("--- Son gunluk");
         Kontrol(iSonuc >= 0 && ioz.Contains("NEDEN: kagit sikismasi") && ioz.Contains("Teklif Mektubu") && (iGunluk < 0 || iSonuc < iGunluk),
