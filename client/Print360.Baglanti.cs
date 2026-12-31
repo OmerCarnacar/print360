@@ -81,6 +81,7 @@ static partial class ClientAgent
         try { r.AppendLine("RDP        : " + string.Join(", ", RdpSunucularBul().ToArray())); } catch { }
         try { r.AppendLine("VPN        : " + string.Join(", ", RdpAlgilama.AcikVpnler().ToArray())); } catch { }
         try { r.AppendLine("Adresler   : " + string.Join(", ", SunucuAdresleri(ReadIni()).ToArray())); } catch { }
+        try { r.Append(NedenOzeti(DateTime.Now)); } catch (Exception ex) { r.AppendLine("(ozet hazirlanamadi: " + ex.Message + ")"); }
         Action<string, string, int> ekle = (baslik, dosya, adet) =>
         {
             try
@@ -104,12 +105,167 @@ static partial class ClientAgent
         return System.Text.RegularExpressions.Regex.Replace(r.ToString(), @"(?i)\bkey=[^&\s,)]*", "key=***");
     }
 
-    static void HataRaporunuKopyala(Action<bool> sonuc)
+    // "BAGLANTI VAR AMA NEDEN YAZDIRMIYOR?" sorusunun cevabi, gunluk satirlarindan ONCE ve duz
+    // cumleyle. Eskiden rapor yalnizca ham gunluk satirlarindan olusuyordu; sebebi bulmak icin
+    // satirlari tek tek okumak gerekiyordu.
+    internal static string NedenOzeti(DateTime simdi)
     {
-        bool ok = false;
-        try { System.Windows.Forms.Clipboard.SetText(HataRaporuMetni()); ok = true; }
-        catch (Exception ex) { Log("Hata raporu kopyalanamadi: " + Ortak.HataDetayi(ex)); }
-        if (sonuc != null) sonuc(ok);
+        var r = new System.Text.StringBuilder();
+        r.AppendLine().AppendLine("--- OZET: NEDEN YAZDIRMIYOR?");
+        bool bagli = sunucuBagli > 0 || (durumKanal ?? "").IndexOf("Virtual", StringComparison.OrdinalIgnoreCase) >= 0;
+        r.AppendLine("Baglanti      : " + (bagli ? "VAR (" + durumKanal + ")" : "YOK - " + durumMetin));
+
+        // Bu bilgisayara gelip HENUZ basilmamis isler (jobs klasoru)
+        var bekleyen = new List<FileInfo>();
+        try
+        {
+            if (Directory.Exists(jobsDir))
+                bekleyen = new DirectoryInfo(jobsDir).GetFiles()
+                    .Where(f => !f.Name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) && !f.Name.StartsWith("."))
+                    .OrderBy(f => f.CreationTime).ToList();
+        }
+        catch { }
+        r.AppendLine("Bekleyen is   : " + (bekleyen.Count == 0 ? "yok"
+            : bekleyen.Count + " is basilmayi bekliyor, en eskisi " + Sure(simdi - bekleyen[0].CreationTime) + " once geldi ("
+              + GorunenBelgeAdi(bekleyen[0].Name) + ")"));
+
+        // Son isler: "tarih","makine","dosya","yazici","durum"
+        var son = new List<string[]>();
+        try
+        {
+            if (File.Exists(printedCsv))
+            {
+                string[] tum;
+                using (var fs = new FileStream(printedCsv, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var sr = new StreamReader(fs))
+                    tum = sr.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (var s in tum.Skip(Math.Max(0, tum.Length - 8)))
+                {
+                    var f = CsvAyir(s);
+                    if (f.Length >= 5) son.Add(f);
+                }
+            }
+        }
+        catch { }
+        string vars = "";
+        try { vars = WindowsVarsayilanYazici() ?? ""; } catch { }
+        if (vars.Length > 0)
+        {
+            string d = null;
+            try { d = YaziciAnlikDurum(vars); } catch { }
+            r.AppendLine("Varsayilan    : " + vars + (d != null ? " | durum: " + d : ""));
+        }
+
+        // SONUC: tek cumle
+        string[] enSon = son.Count > 0 ? son[son.Count - 1] : null;
+        DateTime enSonZaman = DateTime.MinValue;
+        if (enSon != null) DateTime.TryParse(enSon[0], out enSonZaman);
+        string sonuc;
+        if (enSon != null && enSon[4].StartsWith("HATA", StringComparison.OrdinalIgnoreCase))
+            sonuc = "SON IS BASILAMADI (" + enSon[0] + ", " + GorunenBelgeAdi(enSon[2]) + ", yazici: " + enSon[3] + ") - NEDEN: "
+                  + enSon[4].Substring(4).TrimStart(':', ' ');
+        else if (bekleyen.Count > 0 && simdi - bekleyen[0].CreationTime > TimeSpan.FromMinutes(2))
+            sonuc = "IS BU BILGISAYARA GELDI AMA BASILMADI: " + bekleyen.Count + " is " + Sure(simdi - bekleyen[0].CreationTime)
+                  + "dir bekliyor. Yazdirma takilmis ya da yazici yanit vermiyor olabilir; asagidaki 'Son hatalar' bolumune bakin.";
+        else if (!bagli)
+            sonuc = "SUNUCUYA BAGLANTI YOK: isler bu bilgisayara ulasamiyor. " + durumMetin;
+        else if (enSon == null || simdi - enSonZaman > TimeSpan.FromHours(24))
+            sonuc = "BAGLANTI VAR AMA BU BILGISAYARA IS GELMEDI" + (enSon == null ? "" : " (son is: " + enSon[0] + ")")
+                  + ". Sorun sunucu tarafinda: belge sunucuda Print360 yazicisina gonderildi mi, kullanicinin oturumunda"
+                  + " sunucu ajani calisiyor mu? Sunucu panelinde Tani > 'Sorun raporunu goster' bolumune bakin.";
+        else if (enSon[4] == "IPTAL")
+            sonuc = "Son is IPTAL edildi (" + enSon[0] + ", " + GorunenBelgeAdi(enSon[2]) + "): yazici secim penceresinde secim yapilmadi.";
+        else
+            sonuc = "Son is basildi (" + enSon[0] + ", " + GorunenBelgeAdi(enSon[2]) + ", yazici: " + enSon[3] + ")."
+                  + " Yeni is gelmediyse sorun sunucu tarafindadir.";
+        r.AppendLine("SONUC         : " + sonuc);
+        if (son.Count > 0)
+        {
+            r.AppendLine("Son isler     :");
+            foreach (var f in Enumerable.Reverse(son))
+                r.AppendLine("  " + f[0] + " | " + GorunenBelgeAdi(f[2]) + " | " + f[3] + " | "
+                             + (f[4] == "OK" ? "basildi" : f[4] == "IPTAL" ? "iptal" : "BASILAMADI: " + f[4].Substring(Math.Min(4, f[4].Length)).TrimStart(':', ' ')));
+        }
+        return r.ToString();
+    }
+
+    static string Sure(TimeSpan t)
+    {
+        if (t.TotalMinutes < 1) return "az";
+        if (t.TotalMinutes < 60) return (int)t.TotalMinutes + " dk";
+        if (t.TotalHours < 48) return (int)t.TotalHours + " sa " + t.Minutes + " dk";
+        return (int)t.TotalDays + " gun";
+    }
+
+    // Rapor (gunluk satirlari dahil) DOGRUDAN panoya kopyalanmaz: once bir metin alaninda
+    // gosterilir. Kullanici neyi paylasacagini gorur, isterse bir kismini secer ya da
+    // "Panoya kopyala" ile kendisi kopyalar.
+    static HataRaporuFormu hataRaporuFormu;
+
+    static void HataRaporunuGoster()
+    {
+        try
+        {
+            if (hataRaporuFormu == null || hataRaporuFormu.IsDisposed) hataRaporuFormu = new HataRaporuFormu();
+            hataRaporuFormu.Yenile();
+            hataRaporuFormu.Show();
+            hataRaporuFormu.Activate();
+        }
+        catch (Exception ex) { Log("Hata raporu acilamadi: " + Ortak.HataDetayi(ex)); }
+    }
+
+    class HataRaporuFormu : Form
+    {
+        readonly TextBox metin = new TextBox();
+        readonly Button btnKopyala = new Button(), btnYenile = new Button(), btnKapat = new Button();
+
+        public HataRaporuFormu()
+        {
+            Text = "Print360 - Hata raporu";
+            StartPosition = FormStartPosition.CenterScreen;
+            ClientSize = new Size(780, 520);
+            MinimumSize = new Size(520, 320);
+            try { Icon = SimgeYukle(); } catch { }
+
+            var bilgi = new Label { Text = "Destege gonderilecek rapor asagidadir. Paylasmadan once okuyabilir, "
+                                         + "gerekirse yalniz bir kismini secip kopyalayabilirsiniz. Sifreler maskelidir.",
+                                    AutoSize = false, Dock = DockStyle.Top, Height = 40, Padding = new Padding(10, 8, 10, 0) };
+            metin.Multiline = true; metin.ReadOnly = true; metin.WordWrap = false;
+            metin.ScrollBars = ScrollBars.Both; metin.Dock = DockStyle.Fill;
+            metin.Font = new Font("Consolas", 9f);
+            metin.BackColor = SystemColors.Window;
+
+            var alt = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, FlowDirection = FlowDirection.RightToLeft,
+                                            Padding = new Padding(8, 8, 8, 0) };
+            btnKapat.Text = "Kapat"; btnKapat.Width = 100; btnKapat.Click += delegate { Close(); };
+            btnKopyala.Text = "Panoya kopyala"; btnKopyala.Width = 130;
+            btnKopyala.Click += delegate
+            {
+                bool ok = false;
+                try
+                {
+                    string s = metin.SelectionLength > 0 ? metin.SelectedText : metin.Text;
+                    if (s.Length > 0) { Clipboard.SetText(s); ok = true; }
+                }
+                catch (Exception ex) { Log("Hata raporu kopyalanamadi: " + Ortak.HataDetayi(ex)); }
+                btnKopyala.Text = ok ? "Kopyalandi" : "Kopyalanamadi";
+                var t = new System.Windows.Forms.Timer { Interval = 2500 };
+                t.Tick += delegate { t.Dispose(); if (!btnKopyala.IsDisposed) btnKopyala.Text = "Panoya kopyala"; };
+                t.Start();
+            };
+            btnYenile.Text = "Yenile"; btnYenile.Width = 100; btnYenile.Click += delegate { Yenile(); };
+            alt.Controls.Add(btnKapat); alt.Controls.Add(btnKopyala); alt.Controls.Add(btnYenile);
+
+            Controls.Add(metin); Controls.Add(bilgi); Controls.Add(alt);
+            CancelButton = btnKapat;
+        }
+
+        public void Yenile()
+        {
+            try { metin.Text = HataRaporuMetni(); }
+            catch (Exception ex) { metin.Text = "Rapor hazirlanamadi: " + Ortak.HataDetayi(ex); }
+            metin.SelectionStart = 0; metin.SelectionLength = 0;
+        }
     }
 
     static BaglantiFormu baglantiFormu;

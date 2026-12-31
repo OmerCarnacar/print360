@@ -2702,9 +2702,13 @@ static class Dashboard
         // DESTEK ARACLARI
         bool haAcik = Ortak.HataAyiklamaAcik();
         string dugme = "background:#1f3a5f;color:#fff;border:0;border-radius:6px;padding:7px 16px;font-size:13px;cursor:pointer;margin-right:8px;text-decoration:none;display:inline-block";
-        // Rapor yavas olabilir: yalniz dugmeye basilinca uretilir. Kopyala, http'de de calisir.
-        sb.Append("<div style='margin:10px 0'><button type='button' id='rk' style='").Append(dugme).Append("' onclick=\"(function(b){b.disabled=true;b.textContent='Hazirlaniyor...';fetch('/tani/metin').then(function(r){return r.text()}).then(function(t){var a=document.getElementById('rm');a.style.display='block';a.value=t;a.focus();a.select();var ok=false;try{ok=document.execCommand('copy')}catch(e){}b.disabled=false;b.textContent=ok?'Kopyalandi - sohbete yapistirin':'Asagidaki metni secip kopyalayin'}).catch(function(){b.disabled=false;b.textContent='Rapor alinamadi, tekrar deneyin'})})(this)\">&#128203; Sorun raporunu kopyala</button>")
-          .Append("<textarea id='rm' readonly style='display:none;width:100%;height:220px;margin-top:10px;font:12px Consolas,monospace'></textarea></div>");
+        // Rapor yavas olabilir: yalniz dugmeye basilinca uretilir. Gunluk satirlari DOGRUDAN panoya
+        // kopyalanmaz: once alanda gosterilir; kullanici okur, isterse bir kismini secer ya da
+        // "Panoya kopyala" ile kendisi kopyalar (secim varsa yalniz secili kisim).
+        sb.Append("<div style='margin:10px 0'><button type='button' id='rk' style='").Append(dugme).Append("' onclick=\"(function(b){b.disabled=true;b.textContent='Hazirlaniyor...';fetch('/tani/metin').then(function(r){return r.text()}).then(function(t){document.getElementById('ra').style.display='block';var a=document.getElementById('rm');a.value=t;a.scrollTop=0;b.disabled=false;b.textContent='Sorun raporunu yenile'}).catch(function(){b.disabled=false;b.textContent='Rapor alinamadi, tekrar deneyin'})})(this)\">&#128203; Sorun raporunu g&ouml;ster</button>")
+          .Append("<div id='ra' style='display:none;margin-top:10px'><textarea id='rm' readonly style='width:100%;height:260px;font:12px Consolas,monospace;white-space:pre'></textarea>")
+          .Append("<div style='margin-top:6px'><button type='button' style='").Append(dugme).Append("' onclick=\"(function(b){var a=document.getElementById('rm');var s=a.selectionEnd>a.selectionStart;if(!s){a.focus();a.select()}var ok=false;try{ok=document.execCommand('copy')}catch(e){}b.textContent=ok?(s?'Se\\u00e7ili k\\u0131s\\u0131m kopyaland\\u0131':'Kopyaland\\u0131'):'Metni se\\u00e7ip Ctrl+C ile kopyalay\\u0131n';setTimeout(function(){b.textContent='Panoya kopyala'},2500)})(this)\">Panoya kopyala</button>")
+          .Append("<span class='mut' style='margin-left:6px'>Payla&#351;madan &ouml;nce okuyabilir, yaln&#305;z bir k&#305;sm&#305;n&#305; se&ccedil;ebilirsiniz. &#350;ifreler maskelidir.</span></div></div></div>");
         sb.Append("<div style='margin:10px 0 18px'>")
           .Append("<a href='/tani/paket' style='").Append(dugme).Append("'>&#128230; Sunucu tan&#305; paketini indir</a>")
           .Append("<form method='post' action='/tani/hata-ayiklama' style='display:inline'>")
@@ -3624,6 +3628,7 @@ static class Dashboard
         r.AppendLine("Uretildi: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " | sunucu " + Environment.MachineName
                      + " | panel hesabi " + Environment.UserDomainName + "\\" + Environment.UserName
                      + " (oturum " + Process.GetCurrentProcess().SessionId + ")");
+        Bolum("0. OZET: NEDEN YAZDIRMIYOR? (son 24 saat)", () => r.Append(NedenOzeti(DateTime.Now)));
         Bolum("1. SURUMLER VE KURULUM (/api/surum)", () => r.AppendLine("  " + SurumRaporu()));
         Bolum("2. CALISAN BILESENLER", () =>
         {
@@ -3693,6 +3698,82 @@ static class Dashboard
         {
             foreach (var u in Db.UyarilariOku(60)) r.AppendLine("  " + string.Join(" | ", u));
         });
+        return r.ToString();
+    }
+
+    // "Baglanti var ama neden yazdirmiyor?" sorusunun cevabi: her isin nerede kaldigi ve
+    // nedeni duz cumleyle. Eskiden rapor ham gunluk satirlarindan olusuyordu; sebebi bulmak
+    // icin satirlari tek tek okumak gerekiyordu.
+    internal static string NedenOzeti(DateTime simdi)
+    {
+        var r = new StringBuilder();
+        var sent = LoadSent().Where(s => s.Time >= simdi.AddHours(-24)).ToList();
+        var printed = LoadPrinted();
+        var failed = LoadFailed();
+        int basildi = 0, basilamadi = 0, ulasmadi = 0, engel = 0, sonucYok = 0;
+        string ilkSorun = null;
+        var satirlar = new List<string>();
+        foreach (var s in Enumerable.Reverse(sent))
+        {
+            string neden; bool sorun = false;
+            string[] k;
+            if (s.Status.StartsWith("ENGEL", StringComparison.OrdinalIgnoreCase))
+            { engel++; sorun = true; neden = "SUNUCU ENGELLEDI: " + s.Status.Substring(5).TrimStart(':', ' '); }
+            else if (s.Status.StartsWith("IPTAL", StringComparison.OrdinalIgnoreCase))
+            { engel++; neden = "IPTAL: kullanici yazici secim penceresinde secim yapmadi"; }
+            else if (printed.TryGetValue(s.File, out k))
+            { basildi++; neden = "basildi (" + k[3] + ")"; }
+            else if (failed.TryGetValue(s.File, out k))
+            {
+                if (k[4] == "IPTAL") { engel++; neden = "istemcide iptal edildi"; }
+                else { basilamadi++; sorun = true; neden = "ISTEMCI YAZDIRAMADI (" + k[3] + "): " + (k[4].Length > 4 ? k[4].Substring(4).TrimStart(':', ' ') : k[4]); }
+            }
+            else
+            {
+                string q = Kuyruk.DurumMetni(s.Machine, s.File);
+                if (q != null && !q.StartsWith("Kuyrukta"))
+                { ulasmadi++; sorun = true; neden = "ISTEMCIYE ULASMADI: " + q; }
+                else if (q != null)
+                { ulasmadi++; neden = q + " - istemci henuz almadi"; }
+                else
+                {
+                    sonucYok++;
+                    sorun = simdi - s.Time > TimeSpan.FromMinutes(10);
+                    neden = "TESLIM EDILDI, SONUC GELMEDI: istemci isi aldi ama 'basildi/basilamadi' bildirimi yok"
+                          + (sorun ? " - o bilgisayarda Print360 > 'Hata raporu'na bakin" : "");
+                }
+            }
+            string satir = s.Time.ToString("dd.MM HH:mm") + " | " + s.User + " -> " + s.Machine + " | "
+                         + (s.Doc.Length > 0 ? s.Doc : "(belge adi yok)") + " | " + neden;
+            if (sorun && ilkSorun == null) ilkSorun = satir;
+            if (satirlar.Count < 15) satirlar.Add(satir);
+        }
+
+        // Spool'da takilan dosya: ajan isi hic yakalamadi (kullanicinin oturumunda ajan yok / kapali)
+        var takilan = new List<string>();
+        try
+        {
+            string sp = @"C:\Print360\spool";
+            if (Directory.Exists(sp))
+                foreach (var f in new DirectoryInfo(sp).GetFiles())
+                    if (simdi - f.LastWriteTime > TimeSpan.FromMinutes(2)) takilan.Add(f.Name + " (" + f.LastWriteTime.ToString("dd.MM HH:mm") + ")");
+        }
+        catch { }
+
+        string sonuc;
+        if (ilkSorun != null) sonuc = "EN SON SORUN: " + ilkSorun;
+        else if (takilan.Count > 0)
+            sonuc = "SUNUCU AJANI ISI YAKALAMADI: spool klasorunde " + takilan.Count + " dosya bekliyor. Yazdiran kullanicinin"
+                  + " oturumunda Print360.ServerAgent calismiyor olabilir (bolum 3).";
+        else if (sent.Count == 0)
+            sonuc = "SON 24 SAATTE HIC IS KAYDI YOK: belge Print360 yazicisina hic ulasmadi. Kullanici 'Print360 - <kullanici>'"
+                  + " yazicisini secti mi, oturumunda sunucu ajani calisiyor mu (bolum 3)?";
+        else sonuc = "Sorun gorunmuyor: son isler basildi ya da yolda.";
+        r.AppendLine("  SONUC: " + sonuc);
+        r.AppendLine("  Son 24 saat: " + sent.Count + " is | basildi " + basildi + " | BASILAMADI " + basilamadi
+                     + " | istemciye ulasmadi/kuyrukta " + ulasmadi + " | engel/iptal " + engel + " | sonucu gelmeyen " + sonucYok);
+        foreach (var s in satirlar) r.AppendLine("  " + s);
+        foreach (var t in takilan.Take(10)) r.AppendLine("  spool'da takilan: " + t);
         return r.ToString();
     }
 

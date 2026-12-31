@@ -12,6 +12,16 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
 
 ## [Yayınlanmamış]
 
+### Değişenler
+- **Sorun raporu "neden yazdırmıyor?" sorusunu en üstte yanıtlıyor.** Rapor eskiden yalnız ham
+  günlük satırlarından oluşuyordu. Artık başta düz cümleyle bir özet var: bağlantı var mı, son iş
+  basıldı mı, basılmadıysa nedeni (yazıcı hatası, kuyrukta bekliyor, istemciye ulaşmadı, sunucu
+  engelledi, sunucu ajanı işi yakalamadı). Sunucu raporu son 24 saatteki her işin nerede kaldığını
+  tek satırda gösterir.
+- **Rapor doğrudan panoya kopyalanmıyor, önce bir alanda gösteriliyor.** İstemcide "Hata raporu"
+  penceresi, web panelinin Tanı sayfasında "Sorun raporunu göster" alanı açılır. Kullanıcı neyi
+  paylaşacağını görür; isterse yalnız bir kısmını seçip "Panoya kopyala" ile kendisi kopyalar.
+
 ### Düzeltmeler
 - **Yetki kaydı sırasında engel kısa süre devre dışı kalabiliyordu.** Kayıt önce tüm kuralları
   silip sonra tek tek ekliyordu; bu arada gelen bir baskıda engelli kullanıcının işi geçebiliyor,

@@ -862,12 +862,49 @@ partial class UzmanTest
         Kontrol(ir.Contains("Surum") && ir.Contains(Environment.MachineName) && ir.Contains("Son hatalar"), "istemci raporu surum, makine ve son hatalari iceriyor", ir.Length.ToString());
         Kontrol(ir.Contains("Uzak masaustu (mstsc) cokmeleri"), "istemci raporunda RDP cokme kayitlari bolumu var", null);
         Kontrol(!ir.Contains("key=testkey") && !ir.Contains("key=YANLIS"), "istemci raporunda sifre gorunmuyor", null);
+        // "Baglanti var ama neden yazdirmiyor?": sebep ozette duz cumleyle, gunluk satirlarindan ONCE
+        string pcsv = (string)typeof(ClientAgent).GetField("printedCsv", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+        string pEski = File.Exists(pcsv) ? File.ReadAllText(pcsv) : null;
+        Directory.CreateDirectory(Path.GetDirectoryName(pcsv));
+        File.AppendAllText(pcsv, "\"" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\",\"" + makine
+            + "\",\"20261231_101500_001_KUL4~Teklif Mektubu.pdf\",\"HP Ofis\",\"HATA: kagit sikismasi\"\r\n");
+        string ioz = ClientAgent.HataRaporuMetni();
+        // Rapor penceresi: metin ALANDA gosterilir, panoya kendiliginden kopyalanmaz
+        var frmTur = typeof(ClientAgent).GetNestedType("HataRaporuFormu", BindingFlags.NonPublic);
+        string alanMetni = null, dugmeler = "";
+        using (var frm = (System.Windows.Forms.Form)Activator.CreateInstance(frmTur, true))
+        {
+            frmTur.GetMethod("Yenile").Invoke(frm, null);
+            foreach (System.Windows.Forms.Control c in frm.Controls)
+            {
+                if (c is System.Windows.Forms.TextBox) alanMetni = c.Text;
+                foreach (System.Windows.Forms.Control d in c.Controls) if (d is System.Windows.Forms.Button) dugmeler += d.Text + ";";
+            }
+        }
+        Kontrol(alanMetni != null && alanMetni.Contains("SON IS BASILAMADI") && dugmeler.Contains("Panoya kopyala"),
+                "istemci rapor penceresi raporu alanda gosteriyor, kopyalama ayri dugmede", dugmeler);
+        if (pEski == null) File.Delete(pcsv); else File.WriteAllText(pcsv, pEski);
+        int iSonuc = ioz.IndexOf("SON IS BASILAMADI"), iGunluk = ioz.IndexOf("--- Son gunluk");
+        Kontrol(iSonuc >= 0 && ioz.Contains("NEDEN: kagit sikismasi") && ioz.Contains("Teklif Mektubu") && (iGunluk < 0 || iSonuc < iGunluk),
+                "istemci raporu basilamayan isin NEDENINI en ustte duz cumleyle veriyor", ioz.Substring(0, Math.Min(ioz.Length, 900)));
+
+        string ad5 = "20261231_102000_001_KUL4~Fatura Taslagi.pdf";
+        Db.Exec("INSERT INTO Jobs(Tarih,Kullanici,Makine,Belge,Sayfa,Dosya,Kagit,KB,Durum) VALUES(GETDATE(),'KUL4','OFIS-PC','Fatura Taslagi',1,@f,'A4',1,'OK')", "@f", ad5);
+        Db.Exec("INSERT INTO Printed(Tarih,Makine,Dosya,Yazici,Durum) VALUES(GETDATE(),'OFIS-PC',@f,'HP Ofis','HATA: yazici cevrimdisi')", "@f", ad5);
         string sr;
         using (var wc = new WebClient()) { wc.Proxy = null; wc.Encoding = Encoding.UTF8; sr = wc.DownloadString("http://localhost:" + sunucuPort + "/tani/metin"); }
+        Db.Exec("DELETE FROM Jobs WHERE Dosya=@f", "@f", ad5); Db.Exec("DELETE FROM Printed WHERE Dosya=@f", "@f", ad5);
         Kontrol(sr.Contains("SURUMLER") && sr.Contains("SON GUNLUK"), "sunucu raporu panelden metin olarak alinir", sr.Length.ToString());
+        int sOzet = sr.IndexOf("NEDEN YAZDIRMIYOR"), sSurum = sr.IndexOf("SURUMLER");
+        Kontrol(sOzet >= 0 && sOzet < sSurum && sr.Contains("ISTEMCI YAZDIRAMADI (HP Ofis): yazici cevrimdisi") && sr.Contains("Fatura Taslagi"),
+                "sunucu raporu en ustte her isin nerede kaldigini ve NEDENINI gosteriyor",
+                sOzet >= 0 ? sr.Substring(sOzet, Math.Min(900, sr.Length - sOzet)) : "ozet yok");
         string tp;
         using (var wc = new WebClient()) { wc.Proxy = null; wc.Encoding = Encoding.UTF8; tp = wc.DownloadString("http://localhost:" + sunucuPort + "/tani"); }
-        Kontrol(tp.Contains("/tani/metin") && tp.Contains("Sorun raporunu kopyala"), "tani sayfasinda kopyala dugmesi var", null);
+        Kontrol(tp.Contains("/tani/metin") && tp.Contains("Sorun raporunu g&ouml;ster") && tp.Contains("id='rm'"), "tani sayfasinda rapor alani ve goster dugmesi var", null);
+        int gosterBas = tp.IndexOf("Sorun raporunu g&ouml;ster"), dugmeBas = tp.LastIndexOf("<button", gosterBas);
+        Kontrol(dugmeBas >= 0 && !tp.Substring(dugmeBas, gosterBas - dugmeBas).Contains("execCommand"),
+                "rapor dugmesi dogrudan panoya KOPYALAMAZ (once alanda gosterilir)", null);
 
         string yzs;
         using (var wc = new WebClient()) { wc.Proxy = null; wc.Encoding = Encoding.UTF8; yzs = wc.DownloadString("http://localhost:" + sunucuPort + "/yazicilar"); }

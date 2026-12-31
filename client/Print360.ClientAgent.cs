@@ -3078,7 +3078,7 @@ static partial class ClientAgent
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add("Durum penceresi", null, delegate { PencereAc(); });
         menu.Items.Add("Sunucu baglantisi (tara / elle gir)...", null, delegate { BaglantiAraciAc(false); });
-        menu.Items.Add("Hatayi kopyala (destek icin)", null, delegate { HataRaporunuKopyala(null); });
+        menu.Items.Add("Hata raporu (destek icin)...", null, delegate { HataRaporunuGoster(); });
         menu.Items.Add("Yazdirma klasoru", null, delegate {
             try { Process.Start("explorer.exe", jobsDir); } catch { } });
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
@@ -3266,18 +3266,9 @@ static partial class ClientAgent
             ustPanel.Controls.Add(lblDurum);
             ustPanel.Controls.Add(lblKanal);
             var btnKopya = new System.Windows.Forms.Button();
-            btnKopya.Text = "Hatayi kopyala"; btnKopya.SetBounds(640, 46, 124, 30);
+            btnKopya.Text = "Hata raporu"; btnKopya.SetBounds(640, 46, 124, 30);
             btnKopya.BackColor = System.Drawing.Color.White; btnKopya.UseVisualStyleBackColor = false;
-            btnKopya.Click += delegate
-            {
-                HataRaporunuKopyala(ok =>
-                {
-                    btnKopya.Text = ok ? "Kopyalandi" : "Kopyalanamadi";
-                    var t = new System.Windows.Forms.Timer { Interval = 2500 };
-                    t.Tick += delegate { t.Dispose(); btnKopya.Text = "Hatayi kopyala"; };
-                    t.Start();
-                });
-            };
+            btnKopya.Click += delegate { HataRaporunuGoster(); };   // once gosterilir, kopyalamayi kullanici yapar
             ustPanel.Controls.Add(btnKopya);
 
             // --- Sekmeler ---
