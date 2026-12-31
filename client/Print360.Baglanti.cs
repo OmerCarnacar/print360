@@ -157,7 +157,7 @@ static partial class ClientAgent
         foreach (var y in new[] { sonYazici, vars }.Where(x => x.Length > 0 && x != "-").Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var q = WindowsKuyruguOku(y);
-            if (q.Count == 0) continue;
+            if (q == null || q.Count == 0) continue;
             int enEski = q.Max(k => { int d; int.TryParse(k[2], out d); return d; });
             r.AppendLine("Windows kuyrugu: '" + y + "' -> " + q.Count + " is bekliyor, en eskisi " + enEski + " dk (durum: " + q[0][1] + ")");
             if (enEski >= 1) winKuyruk.Add(new[] { y, q.Count.ToString(), enEski.ToString(), q[0][1] });
@@ -172,7 +172,7 @@ static partial class ClientAgent
         try { kopyalar = KopyaYazicilar(sonYazici, System.Drawing.Printing.PrinterSettings.InstalledPrinters.Cast<string>()); } catch { }
         string kopyaNotu = kopyalar.Count == 0 ? "" : "AYNI YAZICI BIRDEN FAZLA KURULU: isler '" + sonYazici + "' yazicisina gidiyor, ayrica '"
             + string.Join("', '", kopyalar.ToArray()) + "' var. Yazici baska USB girisine takilinca Windows ikinci bir kopya kurar, eskisi"
-            + " calismayabilir. Ikisinden de sinama sayfasi basin; calisani Print360 > Yazicilar'da '1. SIRA yap' ile secin.";
+            + " calismayabilir. Print360 > Yazicilar'da ikisine de 'Sinama gonder' yapin; kagit cikani '1. SIRA yap' ile secin.";
         if (kopyaNotu.Length > 0) r.AppendLine("DIKKAT        : " + kopyaNotu);
 
         // SONUC: tek cumle
@@ -250,6 +250,46 @@ static partial class ClientAgent
         catch (Exception ex) { Log("Hata raporu acilamadi: " + Ortak.HataDetayi(ex)); }
     }
 
+    // Secim varsa yalniz secili kisim, yoksa alanin tamami. Sunucu sifresi her durumda maskelenir.
+    internal static string KopyalanacakMetin(TextBox kutu)
+    {
+        string s = kutu.SelectionLength > 0 ? kutu.SelectedText : kutu.Text;
+        return System.Text.RegularExpressions.Regex.Replace(s, @"(?i)\bkey=[^&\s,)]*", "key=***");
+    }
+
+    // Ortak kopyala dugmesi (hata raporu, Gunluk ve Hatalar sekmeleri)
+    static void KopyalaBagla(Button dugme, TextBox kutu, string etiket)
+    {
+        dugme.Text = etiket;
+        kutu.HideSelection = false;   // odak dugmeye gecince secili kisim gorunur kalsin
+        dugme.Click += delegate
+        {
+            bool ok = false;
+            try
+            {
+                string s = KopyalanacakMetin(kutu);
+                if (s.Length > 0) { Clipboard.SetText(s); ok = true; }
+            }
+            catch (Exception ex) { Log("Panoya kopyalanamadi (" + etiket + "): " + Ortak.HataDetayi(ex)); }
+            dugme.Text = ok ? "Kopyalandi" : "Kopyalanamadi";
+            var t = new System.Windows.Forms.Timer { Interval = 2500 };
+            t.Tick += delegate { t.Dispose(); if (!dugme.IsDisposed) dugme.Text = etiket; };
+            t.Start();
+        };
+    }
+
+    // Sekmenin ustundeki ince cubuk: aciklama + kopyala dugmesi
+    static Panel KopyalaCubugu(TextBox kutu, string etiket, string aciklama)
+    {
+        var p = new Panel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(6, 5, 6, 5) };
+        var b = new Button { Dock = DockStyle.Right, Width = 140 };
+        KopyalaBagla(b, kutu, etiket);
+        p.Controls.Add(new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.Gray,
+                                   Text = aciklama + " Bir kismini secerseniz yalniz o kisim kopyalanir." });
+        p.Controls.Add(b);
+        return p;
+    }
+
     class HataRaporuFormu : Form
     {
         readonly TextBox metin = new TextBox();
@@ -274,21 +314,7 @@ static partial class ClientAgent
             var alt = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, FlowDirection = FlowDirection.RightToLeft,
                                             Padding = new Padding(8, 8, 8, 0) };
             btnKapat.Text = "Kapat"; btnKapat.Width = 100; btnKapat.Click += delegate { Close(); };
-            btnKopyala.Text = "Panoya kopyala"; btnKopyala.Width = 130;
-            btnKopyala.Click += delegate
-            {
-                bool ok = false;
-                try
-                {
-                    string s = metin.SelectionLength > 0 ? metin.SelectedText : metin.Text;
-                    if (s.Length > 0) { Clipboard.SetText(s); ok = true; }
-                }
-                catch (Exception ex) { Log("Hata raporu kopyalanamadi: " + Ortak.HataDetayi(ex)); }
-                btnKopyala.Text = ok ? "Kopyalandi" : "Kopyalanamadi";
-                var t = new System.Windows.Forms.Timer { Interval = 2500 };
-                t.Tick += delegate { t.Dispose(); if (!btnKopyala.IsDisposed) btnKopyala.Text = "Panoya kopyala"; };
-                t.Start();
-            };
+            btnKopyala.Width = 130; KopyalaBagla(btnKopyala, metin, "Panoya kopyala");
             btnYenile.Text = "Yenile"; btnYenile.Width = 100; btnYenile.Click += delegate { Yenile(); };
             alt.Controls.Add(btnKapat); alt.Controls.Add(btnKopyala); alt.Controls.Add(btnYenile);
 
@@ -301,6 +327,254 @@ static partial class ClientAgent
             try { metin.Text = HataRaporuMetni(); }
             catch (Exception ex) { metin.Text = "Rapor hazirlanamadi: " + Ortak.HataDetayi(ex); }
             metin.SelectionStart = 0; metin.SelectionLength = 0;
+        }
+    }
+
+    // ---------------------------------------------------------------- YAZICI SINAMASI
+    // SAHA: gunluk "basildi" diyordu, kagit cikmiyordu. Sinama her asamayi AYRI kanitlar:
+    // yazici goruluyor -> is Windows'a verildi -> kuyruktan cikti -> Windows basildi saydi.
+    // Kagidin geldigini yazilim goremez; onu kullaniciya sorar.
+
+    // Yazicinin Windows'taki "basilan is" sayaci; okunamazsa -1
+    internal static int BasilanIsSayaci(string yazici)
+    {
+        if (string.IsNullOrEmpty(yazici) || yazici.StartsWith("\\\\")) return -1;   // paylasilan yaziciyi uzak makine sayar
+        try
+        {
+            using (var ps = new System.Management.ManagementObjectSearcher("SELECT Name, TotalJobsPrinted FROM Win32_PerfRawData_Spooler_PrintQueue"))
+                foreach (System.Management.ManagementObject p in ps.Get())
+                    if (SayacAdi(Convert.ToString(p["Name"])) == SayacAdi(yazici)) return Convert.ToInt32(p["TotalJobsPrinted"]);
+        }
+        catch { }
+        return -1;
+    }
+
+    // Sayac adlarinda bazi isaretler degistirilir: ( ) -> [ ]  ve  / \ # -> _
+    internal static string SayacAdi(string ad)
+    {
+        return (ad ?? "").Replace('(', '[').Replace(')', ']').Replace('/', '_').Replace('\\', '_').Replace('#', '_').Trim().ToUpperInvariant();
+    }
+
+    // true: arti, false: artmadi, null: sayac okunamiyor
+    static bool? SayacArtti(string yazici, int once, int beklemeMs)
+    {
+        if (once < 0) return null;
+        for (int gecen = 0; ; gecen += 500)
+        {
+            int s = SayacOku(yazici);
+            if (s < 0) return null;
+            if (s > once) return true;
+            if (gecen >= beklemeMs) return false;
+            Thread.Sleep(500);
+        }
+    }
+
+    // Testler gercek yaziciya basmasin diye degistirilebilir
+    internal static Func<string, int> SayacOku = BasilanIsSayaci;
+    internal static Func<string, string, string> SinamaMotoru = SinamaBas;
+    internal static Func<string, string[]> YaziciBilgisiOku = YaziciBilgisi;
+
+    // { baglanti noktasi, durum }; Windows'ta boyle bir yazici yoksa null
+    static string[] YaziciBilgisi(string yazici)
+    {
+        if (!System.Drawing.Printing.PrinterSettings.InstalledPrinters.Cast<string>()
+                .Any(x => x.Equals(yazici, StringComparison.OrdinalIgnoreCase))) return null;
+        string port = "?";
+        try
+        {
+            using (var ps = new System.Management.ManagementObjectSearcher("SELECT Name, PortName FROM Win32_Printer"))
+                foreach (System.Management.ManagementObject p in ps.Get())
+                    if (yazici.Equals(Convert.ToString(p["Name"]), StringComparison.OrdinalIgnoreCase)) port = Convert.ToString(p["PortName"]);
+        }
+        catch { }
+        return new[] { port, YaziciAnlikDurum(yazici) ?? "" };
+    }
+
+    // Gercek islerle ayni motor; hata yoksa null
+    static string SinamaBas(string yazici, string pdf)
+    {
+        var cfg = ReadIni();
+        string sumatra = cfg.ContainsKey("SumatraPath") ? cfg["SumatraPath"] : Path.Combine(baseDir, "SumatraPDF.exe");
+        if (!File.Exists(sumatra)) return "SumatraPDF bulunamadi (" + sumatra + "); istemciyi yeniden kurun";
+        using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = sumatra, Arguments = "-print-to \"" + yazici + "\" -silent -exit-when-done \"" + pdf + "\"",
+            UseShellExecute = false, CreateNoWindow = true
+        }))
+        {
+            if (!p.WaitForExit(120000)) { try { p.Kill(); } catch { } return "yazdirma motoru 120 sn icinde bitmedi"; }
+            return p.ExitCode == 0 ? null : "yazdirma motoru cikis kodu " + p.ExitCode;
+        }
+    }
+
+    // Tek sayfalik A4 PDF (yalniz yerlesik yazi tipi; ek dosya gerekmez)
+    internal static byte[] SinamaPdf(string yazici, string port, DateTime zaman)
+    {
+        Func<string, string> y = s =>
+        {
+            const string tr = "\u00e7\u00c7\u011f\u011e\u0131\u0130\u00f6\u00d6\u015f\u015e\u00fc\u00dc", en = "cCgGiIoOsSuU";
+            var b = new System.Text.StringBuilder();
+            foreach (char c in s ?? "")
+            {
+                int i = tr.IndexOf(c); char k = i >= 0 ? en[i] : c;
+                if (k == '(' || k == ')' || k == '\\') b.Append('\\');
+                b.Append(k < 32 || k > 126 ? '?' : k);
+            }
+            return b.ToString();
+        };
+        var ic = new System.Text.StringBuilder("2 w 40 40 515 762 re S\n");
+        ic.Append("BT /F1 30 Tf 70 730 Td (Print360 sinama sayfasi) Tj ET\n");
+        ic.Append("BT /F1 13 Tf 70 685 Td 24 TL (Yazici: " + y(yazici) + ") Tj T* (Baglanti noktasi: " + y(port) + ") Tj T* (Bilgisayar: "
+                  + y(Environment.MachineName) + ") Tj T* (Tarih: " + zaman.ToString("dd.MM.yyyy HH:mm:ss") + ") Tj T* (Surum: " + y(Surum.Etiket) + ") Tj ET\n");
+        ic.Append("BT /F1 13 Tf 70 540 Td 22 TL (Bu sayfayi okuyorsaniz Print360 bu yaziciya yazdirabiliyor.) Tj T* (Print360 penceresinde 'Evet, kagit cikti' dugmesine basin.) Tj ET\n");
+        for (int i = 0; i < 8; i++)
+            ic.Append((i / 8.0).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + " g " + (70 + i * 56) + " 430 56 50 re f\n");
+        string[] nesne = {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+            "<< /Length " + ic.Length + " >>\nstream\n" + ic + "\nendstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>" };
+        var pdf = new System.Text.StringBuilder("%PDF-1.4\n"); var yer = new List<int>();
+        for (int i = 0; i < nesne.Length; i++) { yer.Add(pdf.Length); pdf.Append((i + 1) + " 0 obj\n" + nesne[i] + "\nendobj\n"); }
+        int xref = pdf.Length;
+        pdf.Append("xref\n0 " + (nesne.Length + 1) + "\n0000000000 65535 f \n");
+        foreach (int o in yer) pdf.Append(o.ToString("0000000000") + " 00000 n \n");
+        pdf.Append("trailer\n<< /Size " + (nesne.Length + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n");
+        return System.Text.Encoding.ASCII.GetBytes(pdf.ToString());
+    }
+
+    // Doner: true = is yaziciya iletildi (kagit kullaniciya sorulur), false = asama kaldi (nedeni yazildi)
+    internal static bool SinamaYap(string yazici, Action<string> yaz, int beklemeSn)
+    {
+        Action<string> adim = m => { Log("SINAMA: " + m); yaz(m); };
+        string pdf = null;
+        try
+        {
+            if (SanalYazici(yazici)) { adim("[HATA] '" + yazici + "' sanal bir yazici; kagit cikarmaz. Gercek yaziciyi secin."); return false; }
+            string[] b = YaziciBilgisiOku(yazici);
+            if (b == null) { adim("[HATA] 1/4 YAZICI GORULMUYOR: Windows'ta '" + yazici + "' adli yazici yok."); return false; }
+            adim("[OK] 1/4 YAZICI GORULUYOR: '" + yazici + "' | baglanti noktasi: " + b[0]
+                 + (b[1].Length > 0 ? " | DIKKAT, yazici sorun bildiriyor: " + b[1] : " | yazici sorun bildirmiyor"));
+
+            int once = SayacOku(yazici);
+            string ad = "Print360-Sinama-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".pdf";
+            pdf = Path.Combine(Path.GetTempPath(), ad);
+            File.WriteAllBytes(pdf, SinamaPdf(yazici, b[0], DateTime.Now));
+            string hata = SinamaMotoru(yazici, pdf);
+            if (hata != null) { adim("[HATA] 2/4 WINDOWS'A VERILEMEDI: " + hata); return false; }
+            adim("[OK] 2/4 WINDOWS'A VERILDI: sinama sayfasi yazdirma kuyruguna girdi");
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            List<string[]> kalan;
+            while (true)
+            {
+                kalan = KuyruktakiIs(WindowsKuyruguOku(yazici), ad);
+                if (kalan == null || kalan.Count == 0 || sw.Elapsed.TotalSeconds >= beklemeSn) break;
+                Thread.Sleep(1000);
+            }
+            if (kalan != null && kalan.Count > 0)
+            {
+                adim("[HATA] 3/4 KUYRUKTA TAKILDI: " + (int)sw.Elapsed.TotalSeconds + " sn gecti, sayfa hala bekliyor (durum: " + kalan[0][1]
+                     + "). Yazici kapali, kablosu cikik ya da bu kurulum eski bir baglanti noktasina bagli olabilir. Kuyruktaki isi silmeyi unutmayin.");
+                return false;
+            }
+            adim(kalan == null ? "[?] 3/4 KUYRUK OKUNAMADI: sayfanin kuyruktan ciktigi dogrulanamadi"
+                               : "[OK] 3/4 KUYRUKTAN CIKTI (" + (int)sw.Elapsed.TotalSeconds + " sn)");
+
+            bool? saydi = SayacArtti(yazici, once, 3000);
+            if (saydi == false)
+            {
+                adim("[HATA] 4/4 WINDOWS 'BASILDI' SAYMADI: is kuyruktan silinmis ya da iptal edilmis olabilir.");
+                return false;
+            }
+            adim(saydi == true ? "[OK] 4/4 WINDOWS 'BASILDI' SAYDI: veri yaziciya gonderildi"
+                               : "[?] 4/4 Bu yazicida basilan is sayaci okunamiyor; kagida bakarak dogrulayin");
+            return true;
+        }
+        catch (Exception ex) { adim("[HATA] Sinama tamamlanamadi: " + Ortak.HataDetayi(ex)); return false; }
+        finally { try { if (pdf != null) File.Delete(pdf); } catch { } }
+    }
+
+    // Kullanicinin "kagit cikti mi?" yanitina gore ne yapilacagi
+    internal static string SinamaYorumu(string yazici, bool kagitCikti, bool iletildi, string birinciSira, List<string> kopyalar)
+    {
+        if (kagitCikti)
+            return "BU YAZICI CALISIYOR. " + (yazici.Equals(birinciSira ?? "", StringComparison.OrdinalIgnoreCase)
+                ? "Print360 isleri zaten bu yaziciya gonderiyor."
+                : "Print360'in 1. sirasindaki yazici bu DEGIL (" + (string.IsNullOrEmpty(birinciSira) ? "secim yapilmamis" : "'" + birinciSira + "'")
+                  + "). Isler buraya gelsin istiyorsaniz bu yaziciyi secip '1. SIRA yap' dugmesine basin.");
+        if (kopyalar.Count > 0)
+            return "KAGIT CIKMADI. Ayni yazicinin baska bir kurulumu var: '" + string.Join("', '", kopyalar.ToArray())
+                 + "'. Ona da 'Sinama gonder' yapin; kagit cikani '1. SIRA yap' ile secin.";
+        return iletildi ? "KAGIT CIKMADI, ama veri bu yaziciya gonderildi: dogru yazicinin basinda misiniz, kagit/toner var mi, ekraninda hata var mi, surucu dogru mu?"
+                        : "KAGIT CIKMADI. Yukaridaki [HATA] satiri nedeni gosteriyor; yaziciyi ve baglantisini duzeltip yeniden deneyin.";
+    }
+
+    class SinamaFormu : Form
+    {
+        readonly string yazici;
+        readonly TextBox metin = new TextBox();
+        readonly Label soru = new Label();
+        readonly Button evet = new Button(), hayir = new Button(), kapat = new Button();
+        bool iletildi;
+
+        public SinamaFormu(string yaziciAdi)
+        {
+            yazici = yaziciAdi;
+            Text = "Print360 - Sinama: " + yazici;
+            StartPosition = FormStartPosition.CenterParent;
+            ClientSize = new Size(700, 340); MinimumSize = new Size(560, 300);
+            ShowInTaskbar = false;
+            try { Icon = SimgeYukle(); } catch { }
+
+            metin.Multiline = true; metin.ReadOnly = true; metin.ScrollBars = ScrollBars.Vertical;
+            metin.Dock = DockStyle.Fill; metin.BackColor = SystemColors.Window; metin.Font = new Font("Segoe UI", 10f);
+
+            soru.Dock = DockStyle.Bottom; soru.Height = 34; soru.Padding = new Padding(10, 8, 10, 0);
+            soru.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            soru.Text = "Sinama suruyor, bekleyin...";
+
+            var alt = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, Padding = new Padding(8, 6, 8, 0) };
+            evet.Text = "Evet, kagit cikti"; evet.Width = 150; evet.Height = 28; evet.Click += delegate { Yanit(true); };
+            hayir.Text = "Hayir, cikmadi"; hayir.Width = 150; hayir.Height = 28; hayir.Click += delegate { Yanit(false); };
+            kapat.Text = "Kapat"; kapat.Width = 100; kapat.Height = 28; kapat.Click += delegate { Close(); };
+            evet.Enabled = hayir.Enabled = false;
+            alt.Controls.Add(evet); alt.Controls.Add(hayir); alt.Controls.Add(kapat);
+            Controls.Add(metin); Controls.Add(soru); Controls.Add(alt);
+            CancelButton = kapat;
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool ok = SinamaYap(yazici, m => Arayuz(delegate { metin.AppendText(m + "\r\n\r\n"); }), 30);
+                Arayuz(delegate
+                {
+                    iletildi = ok;
+                    soru.Text = "Yazicidan kagit cikti mi?";
+                    evet.Enabled = hayir.Enabled = true;
+                });
+            });
+        }
+
+        void Arayuz(Action a)
+        {
+            try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); } catch { }   // pencere kapatilmis olabilir
+        }
+
+        void Yanit(bool cikti)
+        {
+            evet.Enabled = hayir.Enabled = false;
+            var sira = KisiselYaziciListesi();
+            var kopya = new List<string>();
+            try { kopya = KopyaYazicilar(yazici, System.Drawing.Printing.PrinterSettings.InstalledPrinters.Cast<string>()); } catch { }
+            string y = SinamaYorumu(yazici, cikti, iletildi, sira.Count > 0 ? sira[0] : "", kopya);
+            Log("SINAMA SONUCU: '" + yazici + "' | kullanici: " + (cikti ? "KAGIT CIKTI" : "KAGIT CIKMADI"));
+            metin.AppendText(">> " + y + "\r\n");
+            soru.Text = cikti ? "Yazici calisiyor." : "Kagit cikmadi.";
         }
     }
 

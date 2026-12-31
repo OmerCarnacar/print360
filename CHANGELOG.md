@@ -10,6 +10,22 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
 
 ---
 
+## [Yayınlanmamış]
+
+### Eklenenler
+- **İstemcinin Günlük ve Hatalar sekmelerine kopyala düğmesi eklendi.** "Gunlugu kopyala" ve
+  "Hatalari kopyala" sekmede görünen metni panoya kopyalar; bir kısım seçiliyse yalnız o kısmı.
+  Sunucu şifresi maskelenir. Metin seçiliyken otomatik yenileme seçimi artık silmez.
+- **İstemcinin Yazıcılar sekmesine "Sinama gonder" düğmesi eklendi.** Seçili yazıcıya bir sayfa basar ve
+  dört aşamayı ayrı ayrı gösterir: yazıcı görülüyor, iş Windows'a verildi, kuyruktan çıktı, Windows
+  "basıldı" saydı. Ardından kâğıdın çıkıp çıkmadığını sorar ve yanıta göre ne yapılacağını yazar.
+
+### Düzeltmeler
+- **"Yazdırıldı" bildirimi iş yazıcıya iletilmeden çıkıyordu.** Artık iş Windows kuyruğundan çıkınca
+  gösterilir. İş kuyruktan silinmiş ya da iptal edilmiş görünüyorsa bunun yerine uyarı verilir.
+
+---
+
 ## [2026.12.31.1135]
 
 ### Düzeltmeler

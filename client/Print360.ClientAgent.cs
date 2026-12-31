@@ -806,7 +806,8 @@ static partial class ClientAgent
 
     const int KUYRUK_IZLEME_SN = 90;
 
-    // Windows yazdirma kuyrugundaki isler: { belge, durum, bekleme (dk) }
+    // Windows yazdirma kuyrugundaki isler: { belge, durum, bekleme (dk) }. Okunamazsa null
+    // (bos liste DEGIL: "kuyrukta is yok" ile "bakamadim" karismasin).
     internal static List<string[]> WindowsKuyrugu(string yazici)
     {
         var l = new List<string[]>();
@@ -826,7 +827,7 @@ static partial class ClientAgent
                     l.Add(new[] { Convert.ToString(j["Document"]) ?? "", durum.Length > 0 ? durum : "bekliyor", Math.Max(0, dk).ToString() });
                 }
         }
-        catch { }
+        catch (Exception ex) { Ayr("Windows kuyrugu okunamadi: " + ex.Message); return null; }
         return l;
     }
 
@@ -835,6 +836,7 @@ static partial class ClientAgent
     // eslesmeyen isler SAYILMAZ.
     internal static List<string[]> KuyruktakiIs(List<string[]> kuyruk, string dosya)
     {
+        if (kuyruk == null) return null;
         string ad = Path.GetFileNameWithoutExtension(dosya ?? ""), gorunen = GorunenBelgeAdi(dosya ?? "");
         return kuyruk.Where(k => (ad.Length > 0 && k[0].IndexOf(ad, StringComparison.OrdinalIgnoreCase) >= 0)
                               || (gorunen.Length > 0 && k[0].IndexOf(gorunen, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
@@ -844,7 +846,7 @@ static partial class ClientAgent
     {
         var sb = new StringBuilder("UYARI: CIKTI YAZICIDAN CIKMADI: '" + GorunenBelgeAdi(dosya) + "' " + sn
             + " sn sonra hala Windows kuyrugunda ('" + yazici + "'");
-        if (kuyruk.Count > 0)
+        if (kuyruk != null && kuyruk.Count > 0)
         {
             var en = kuyruk.OrderByDescending(k => { int d; int.TryParse(k[2], out d); return d; }).First();
             sb.Append(", kuyrukta " + kuyruk.Count + " is, en eskisi " + en[2] + " dk, durum: " + en[1]);
@@ -1002,6 +1004,7 @@ static partial class ClientAgent
         if (onDurum != null)
             Log("UYARI: YAZICI SORUNLU: '" + hedef + "' | " + onDurum
                 + " | is yine de Windows kuyruguna verilecek; sorun giderilince basilir");
+        int sayacOnce = BasilanIsSayaci(hedef);
         long boyutKb = 0; try { boyutKb = new FileInfo(file).Length / 1024; } catch { }
         Log("Yazdiriliyor: " + fname + " -> " + hedef + " (" + boyutKb + " KB)");
         // ISARET: ajan baski sirasinda kapanirsa bir sonraki acilista "YARIM KALDI" denir.
@@ -1095,7 +1098,7 @@ static partial class ClientAgent
                 while (sw.Elapsed.TotalSeconds < KUYRUK_IZLEME_SN)
                 {
                     kalan = KuyruktakiIs(WindowsKuyrugu(arkaHedef), arkaAd);
-                    if (kalan.Count == 0) break;
+                    if (kalan == null || kalan.Count == 0) break;
                     Thread.Sleep(5000);
                 }
                 if (kalan != null && kalan.Count > 0)
@@ -1105,14 +1108,32 @@ static partial class ClientAgent
                     Bildir("Cikti yazicidan cikmadi", GorunenBelgeAdi(arkaAd) + "\r\nYazici: " + arkaHedef
                            + "\r\nIs Windows kuyrugunda bekliyor; yaziciyi ve kuyrugunu kontrol edin.", false);
                 }
-                else if (kalan != null)
-                    Ayr("Yazicidan cikti: " + arkaAd + " Windows kuyrugundan ayrildi (" + (int)sw.Elapsed.TotalSeconds + " sn)");
+                else
+                {
+                    // Bildirim ancak BURADA: is kuyruktan cikmadan "yazdirildi" denmez
+                    bool? saydi = kalan == null ? null : SayacArtti(arkaHedef, sayacOnce, 3000);
+                    string belge = GorunenBelgeAdi(arkaAd);
+                    if (kalan == null)
+                    {
+                        Log("DOGRULANAMADI: '" + belge + "' Windows'a verildi ama kuyruk okunamadi -> " + arkaHedef);
+                        Bildir("Windows'a verildi", belge + "  ->  " + arkaHedef, true);
+                    }
+                    else if (saydi == false)
+                    {
+                        Log("UYARI: '" + belge + "' kuyruktan CIKTI ama Windows onu 'basildi' SAYMADI -> '" + arkaHedef
+                            + "'. Is kuyruktan silinmis ya da iptal edilmis olabilir; kagidi kontrol edin.");
+                        Bildir("Kagidi kontrol edin", belge + "\r\nYazici: " + arkaHedef + "\r\nWindows isi basildi saymadi.", false);
+                    }
+                    else
+                    {
+                        Log("YAZICIYA ILETILDI: '" + belge + "' -> '" + arkaHedef + "' | Windows kuyrugundan cikti"
+                            + (saydi == true ? ", Windows 'basildi' saydi" : " (basilan is sayaci bu yazicida okunamiyor)"));
+                        Bildir("Yazdirildi", belge + "  ->  " + arkaHedef, true);
+                    }
+                }
             }
-            catch { }
+            catch (Exception ex) { Log("Baski sonucu dogrulanamadi: " + arkaAd + " | " + Ortak.HataDetayi(ex)); }
         });
-        // Kullaniciya BILDIR: is bitti, cikti yaziciya gitti.
-        // KISA bildirim: belge adi + yazici (tek satir, 3 sn)
-        Bildir("Yazdirildi", GorunenBelgeAdi(fname) + "  ->  " + hedef, true);
     }
 
     // Tepsiden balon bildirim (arayuz kapaliysa sessizce gecer).
@@ -3360,7 +3381,7 @@ static partial class ClientAgent
             // bir yaziciya gitmesin diye her Windows kullanicisi KENDI hedefini secer.
             var secPanel = new System.Windows.Forms.Panel();
             secPanel.Dock = System.Windows.Forms.DockStyle.Bottom;
-            secPanel.Height = 64;
+            secPanel.Height = 98;
             secPanel.BackColor = System.Drawing.Color.FromArgb(0xF3, 0xF6, 0xFB);
 
             lblHedef = new System.Windows.Forms.Label();
@@ -3426,6 +3447,23 @@ static partial class ClientAgent
                 Yenile();
             };
 
+            // Sinama: yazici goruluyor mu, is kuyruktan cikiyor mu, kagit geliyor mu?
+            var btnSinama = new System.Windows.Forms.Button();
+            btnSinama.Text = "Sinama gonder";
+            btnSinama.SetBounds(12, 63, 210, 26);
+            btnSinama.Click += delegate
+            {
+                string ad = seciliAd(); if (ad == null) { uyar(); return; }
+                using (var f = new SinamaFormu(ad)) f.ShowDialog(this);
+                Yenile();
+            };
+            var lblSinama = new System.Windows.Forms.Label();
+            lblSinama.Text = "Secili yaziciya bir sayfa basar ve gercekten basilip basilmadigini adim adim gosterir.";
+            lblSinama.ForeColor = System.Drawing.Color.Gray;
+            lblSinama.SetBounds(230, 68, 520, 18);
+            secPanel.Controls.Add(btnSinama);
+            secPanel.Controls.Add(lblSinama);
+
             secPanel.Controls.Add(lblHedef);
             secPanel.Controls.Add(btnBirinci);
             secPanel.Controls.Add(btnYedek);
@@ -3442,6 +3480,7 @@ static partial class ClientAgent
             txtLog.Font = new System.Drawing.Font("Consolas", 8.5f);
             var tpL = new System.Windows.Forms.TabPage("Gunluk");
             tpL.Controls.Add(txtLog);
+            tpL.Controls.Add(KopyalaCubugu(txtLog, "Gunlugu kopyala", "Son 200 satir, en yenisi ustte."));
 
             txtHata = new System.Windows.Forms.TextBox();
             txtHata.Multiline = true; txtHata.ReadOnly = true;
@@ -3451,6 +3490,7 @@ static partial class ClientAgent
             txtHata.Font = new System.Drawing.Font("Consolas", 8.5f);
             var tpH = new System.Windows.Forms.TabPage("Hatalar");
             tpH.Controls.Add(txtHata);
+            tpH.Controls.Add(KopyalaCubugu(txtHata, "Hatalari kopyala", "Son 500 satir, en yenisi ustte."));
             tab.TabPages.Add(tpG); tab.TabPages.Add(tpY); tab.TabPages.Add(tpL); tab.TabPages.Add(tpH);
 
             // --- Alt cubuk ---
@@ -3684,6 +3724,8 @@ static partial class ClientAgent
             {
                 Action<string, System.Windows.Forms.TextBox, int, string> doldur = (dosya, kutu, adet, bos) =>
                 {
+                    // Kullanici metin seciyorken yenileme secimi silmesin (kopyalayamadan kayboluyordu)
+                    if (kutu.Focused && kutu.SelectionLength > 0) return;
                     if (!File.Exists(dosya)) { if (kutu.Text != bos) kutu.Text = bos; return; }
                     string[] tum;
                     using (var fs = new FileStream(dosya, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
@@ -3693,7 +3735,7 @@ static partial class ClientAgent
                     var sb = new StringBuilder();
                     for (int i = tum.Length - 1; i >= bas; i--) sb.AppendLine(tum[i]);
                     string yeni = sb.ToString();
-                    if (kutu.Text != yeni) kutu.Text = yeni;
+                    if (kutu.Text != yeni) { kutu.Text = yeni; kutu.Select(0, 0); }   // odaklaninca tumu secilmesin
                 };
                 doldur(logFile, txtLog, 200, "");
                 doldur(HataDosyasi, txtHata, 500, "Kayitli hata yok. (" + HataDosyasi + ")");

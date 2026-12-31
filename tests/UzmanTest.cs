@@ -885,6 +885,31 @@ partial class UzmanTest
         Kontrol(alanMetni != null && alanMetni.Contains("SON IS BASILAMADI") && dugmeler.Contains("Panoya kopyala"),
                 "istemci rapor penceresi raporu alanda gosteriyor, kopyalama ayri dugmede", dugmeler);
 
+        // Gunluk ve Hatalar sekmelerinde kopyala dugmesi
+        var pencTur = typeof(ClientAgent).GetNestedType("DurumPenceresi", BindingFlags.NonPublic);
+        string sekmeler = "";
+        using (var penc = (System.Windows.Forms.Form)Activator.CreateInstance(pencTur, true))
+        {
+            var tara = new Queue<System.Windows.Forms.Control>(); tara.Enqueue(penc);
+            while (tara.Count > 0)
+            {
+                var c = tara.Dequeue();
+                foreach (System.Windows.Forms.Control d in c.Controls) tara.Enqueue(d);
+                if (c is System.Windows.Forms.Button && c.Parent != null && c.Parent.Parent is System.Windows.Forms.TabPage)
+                    sekmeler += c.Parent.Parent.Text + ":" + c.Text + ";";
+            }
+        }
+        Kontrol(sekmeler.Contains("Gunluk:Gunlugu kopyala;") && sekmeler.Contains("Hatalar:Hatalari kopyala;"),
+                "Gunluk ve Hatalar sekmelerinde kopyala dugmesi var", sekmeler);
+        using (var kutu = new System.Windows.Forms.TextBox { Multiline = true, Text = "birinci satir\r\nGET /api/jobs?machine=PC&key=gizli123 -> 200" })
+        {
+            string tum = ClientAgent.KopyalanacakMetin(kutu);
+            kutu.Select(0, 7);
+            Kontrol(tum.Contains("birinci satir") && tum.Contains("key=***") && !tum.Contains("gizli123")
+                    && ClientAgent.KopyalanacakMetin(kutu) == "birinci",
+                    "kopyalama: secim yoksa tamami, varsa yalniz secim; sifre maskeli", tum);
+        }
+
         // SAHA: Print360 her isi "basildi" diyordu ama kagit cikmiyordu; is Windows kuyrugunda takiliydi
         var kq = new List<string[]> {
             new[] { @"C:\Print360\done\20261231_103230_312_KUL5~Belgeyi Yazdir.pdf", "Yazdiriliyor", "4" },
@@ -908,6 +933,31 @@ partial class UzmanTest
         Kontrol(oz2.Contains("IS WINDOWS'A VERILDI AMA YAZICIDAN CIKMADI: 'Ofis Yazici'") && oz2.Contains("2 is bekliyor, en eskisi 30 dk"),
                 "ozet: is Windows kuyrugunda takiliysa SONUC bunu soyluyor", oz2);
         Kontrol(!oz3.Contains("YAZICIDAN CIKMADI") && oz3.Contains("kuyruktan cikti"), "kuyruk bosalinca takildi denmiyor", oz3);
+        // Yazici sinamasi: her asama ayri kanitlanir (gercek yaziciya basilmaz, sahte motor/kuyruk/sayac)
+        int sayac = 5; bool artsin = true; string basilan = null; List<string[]> sq = new List<string[]>();
+        ClientAgent.YaziciBilgisiOku = y => y == "Yok Yazici" ? null : new[] { "USB001", "" };
+        ClientAgent.SayacOku = y => sayac;
+        ClientAgent.SinamaMotoru = (y, f) => { basilan = Encoding.ASCII.GetString(File.ReadAllBytes(f)); if (artsin) sayac++; if (sq != null && sq.Count > 0) sq[0][0] = f; return null; };
+        ClientAgent.WindowsKuyruguOku = y => sq;
+        Func<string, string> sina = y => { var sb = new StringBuilder(); bool ok = ClientAgent.SinamaYap(y, m => sb.AppendLine(m), 1); return ok + "\r\n" + sb; };
+        string s1 = sina("Ofis Yazici (Kopya 1)");
+        Kontrol(s1.StartsWith("True") && s1.Contains("[OK] 1/4") && s1.Contains("USB001") && s1.Contains("[OK] 4/4") && !s1.Contains("HATA")
+                && basilan.StartsWith("%PDF-1.4") && basilan.Contains("Ofis Yazici \\(Kopya 1\\)"),
+                "sinama: calisan yazicida dort asama da OK, sayfada yazici adi var", s1);
+        artsin = false; string s2 = sina("Ofis Yazici");
+        Kontrol(s2.StartsWith("False") && s2.Contains("4/4 WINDOWS 'BASILDI' SAYMADI"), "sinama: is kuyruktan silinirse 'basildi' DENMEZ", s2);
+        sq = new List<string[]> { new[] { "", "Hata", "0" } }; string s3 = sina("Ofis Yazici");
+        Kontrol(s3.StartsWith("False") && s3.Contains("3/4 KUYRUKTA TAKILDI") && s3.Contains("durum: Hata"), "sinama: kuyrukta takilan sayfa acikca soylenir", s3);
+        sq = null; sayac = -1; string s4 = sina("Ofis Yazici");
+        Kontrol(s4.Contains("[?] 3/4") && s4.Contains("[?] 4/4") && !s4.Contains("[OK] 3/4"), "sinama: okunamayan kuyruk/sayac basari SAYILMAZ, dogrulanamadi denir", s4);
+        string s5 = sina("Yok Yazici"), s6 = sina("Microsoft Print to PDF");
+        Kontrol(s5.StartsWith("False") && s5.Contains("YAZICI GORULMUYOR") && s6.StartsWith("False") && s6.Contains("sanal"), "sinama: kurulu olmayan ve sanal yazici reddedilir", s5 + s6);
+        Kontrol(ClientAgent.SinamaYorumu("A (Kopya 1)", true, true, "A", new List<string>()).Contains("'1. SIRA yap'")
+                && ClientAgent.SinamaYorumu("A", false, true, "A", new List<string> { "A (Kopya 1)" }).Contains("'A (Kopya 1)'")
+                && ClientAgent.SinamaYorumu("A", true, true, "a", new List<string>()).Contains("zaten bu yaziciya"),
+                "sinama: yanita gore dogru yonlendirme (1. sira / diger kopya)", null);
+        Kontrol(ClientAgent.SayacAdi("Ofis (Kopya 1)") == ClientAgent.SayacAdi("ofis [kopya 1]"), "sayac adi parantezli yazici adiyla eslesir", null);
+
         string[] kur = { "Ofis Yazici", "Ofis Yazici (Kopya 1)", "Ofis Yazici 2", "Depo (Copy 2)" };
         Kontrol(string.Join("|", ClientAgent.KopyaYazicilar("Ofis Yazici", kur).ToArray()) == "Ofis Yazici (Kopya 1)"
                 && string.Join("|", ClientAgent.KopyaYazicilar("Ofis Yazici (Kopya 1)", kur).ToArray()) == "Ofis Yazici"
