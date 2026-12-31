@@ -1,29 +1,29 @@
 Print360 — Dosya Doğrulama (SHA-256)
 =====================================
 
-Sürüm : 2026.12.28.0841  (paket: Print360-Kurulum-v2026.12.28.0841.zip)
-Tarih : 28.12.2026
+Sürüm : 2026.12.31.1045  (paket: Print360-Kurulum-v2026.12.31.1045.zip)
+Tarih : 31.12.2026
 
 İndirdiğiniz dosyanın yolda değiştirilmediğini doğrulamak için aşağıdaki
 özetleri kullanın. Değerler birebir tutmuyorsa dosyayı KULLANMAYIN, yeniden
 indirin.
 
-D0C03442D96937918C2A9B664B6EE41EE206A18E45B795F051974F8FB18706C9  Print360-Kurulum-v2026.12.28.0841.zip
-ECAE6E7350DCC48FD9E089FF40CCBADC1D791F2AA05B521E78CF8139EE667E46  Print360-Server-Setup.exe
-BFA0656559504B9E1BEB3E294B093B3B734C61D659B6120C1471C672396AE3D3  Print360-Client-Setup.exe
+ACE8CB7A61F79263EB44C98E10FDA1E245CDB3383F225A47E36D8CDB56F2484C  Print360-Kurulum-v2026.12.31.1045.zip
+C8DEFDD93D3A405DFE52C4F30CDF4320BF9407D1B328155133E88E62106AC2FA  Print360-Server-Setup.exe
+5295518A55601C9E6FA3B7B3606D282E71D3BE446BF5E1D6DC2E6FE1F047E305  Print360-Client-Setup.exe
 
 
 NASIL DOĞRULANIR
 ----------------
 PowerShell'de indirdiğiniz dosyanın bulunduğu klasörde:
 
-    Get-FileHash .\Print360-Kurulum-v2026.12.28.0841.zip -Algorithm SHA256
+    Get-FileHash .\Print360-Kurulum-v2026.12.31.1045.zip -Algorithm SHA256
 
 Çıkan Hash değeri, yukarıdaki satırla aynı olmalıdır.
 
 Komut isteminde (cmd) aynı işlem:
 
-    certutil -hashfile Print360-Kurulum-v2026.12.28.0841.zip SHA256
+    certutil -hashfile Print360-Kurulum-v2026.12.31.1045.zip SHA256
 
 
 VIRUSTOTAL

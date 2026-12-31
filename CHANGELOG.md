@@ -10,7 +10,7 @@ _2026.08.21 öncesi sürümler `1.1.x` şemasıyla numaralandırılmıştır._
 
 ---
 
-## [Yayınlanmamış]
+## [2026.12.31.1045]
 
 ### Değişenler
 - **Sorun raporu "neden yazdırmıyor?" sorusunu en üstte yanıtlıyor.** Rapor eskiden yalnız ham

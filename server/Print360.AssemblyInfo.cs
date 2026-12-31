@@ -4,5 +4,5 @@ using System.Reflection;
 [assembly: AssemblyCompany("Omer CARNACAR")]
 [assembly: AssemblyCopyright("(c) 2026 Omer CARNACAR - GPL-3.0-or-later")]
 [assembly: AssemblyTrademark("omer.carnacar@outlook.com.tr")]
-[assembly: AssemblyVersion("2026.12.28.0841")]
-[assembly: AssemblyFileVersion("2026.12.28.0841")]
+[assembly: AssemblyVersion("2026.12.31.1045")]
+[assembly: AssemblyFileVersion("2026.12.31.1045")]
